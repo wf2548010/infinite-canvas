@@ -8,6 +8,9 @@ export type DirectorMedia = {
     name: string;
     storageKey?: string;
     url?: string;
+    nodeId?: string;
+    assetId?: string;
+    voice?: DirectorMedia;
 };
 
 export type DirectorShot = {
@@ -30,6 +33,7 @@ export type DirectorProject = {
     mode: DirectorMode;
     aspect: DirectorAspect;
     megapixel: DirectorMegapixel;
+    audioMode: "generate" | "source";
     commonPrompt: string;
     commonAssets: DirectorMedia[];
     selectedR2v: string;
@@ -74,6 +78,7 @@ export function createDirectorProject(): DirectorProject {
         mode: "r2v",
         aspect: "16:9",
         megapixel: "0.5",
+        audioMode: "generate",
         commonPrompt: "林夏，黑色长风衣，短发。雨夜街道，湿沥青反光。人物与场景在各段保持一致。",
         commonAssets: [
             { id: "cast", name: "林夏" },
@@ -109,12 +114,36 @@ export function readDirectorProject(raw: unknown): DirectorProject {
         aspect,
         megapixel,
         commonPrompt: typeof value.commonPrompt === "string" ? value.commonPrompt : base.commonPrompt,
-        commonAssets: Array.isArray(value.commonAssets) ? value.commonAssets.slice(0, 3) : base.commonAssets,
+        audioMode: value.audioMode === "source" ? "source" : "generate",
+        commonAssets: normalizeCommonAssets(value.commonAssets, base.commonAssets),
         r2v: normalizeShots(value.r2v, base.r2v),
         fl2v: normalizeShots(value.fl2v, base.fl2v),
         selectedR2v: value.selectedR2v || base.selectedR2v,
         selectedFl2v: value.selectedFl2v || base.selectedFl2v,
     };
+}
+
+function normalizeVoice(raw: unknown): DirectorMedia | undefined {
+    if (!raw || typeof raw !== "object") return undefined;
+    const voice = raw as DirectorMedia;
+    if (!voice.name && !voice.nodeId && !voice.assetId && !voice.storageKey && !voice.url) return undefined;
+    return {
+        id: voice.id || voice.nodeId || voice.assetId || "voice",
+        name: voice.name || "",
+        ...(voice.storageKey ? { storageKey: voice.storageKey } : {}),
+        ...(voice.url ? { url: voice.url } : {}),
+        ...(voice.nodeId ? { nodeId: voice.nodeId } : {}),
+        ...(voice.assetId ? { assetId: voice.assetId } : {}),
+    };
+}
+
+function normalizeCommonAssets(raw: unknown, fallback: DirectorMedia[]): DirectorMedia[] {
+    if (!Array.isArray(raw)) return fallback;
+    return raw.slice(0, 3).map((item) => {
+        const asset = item as DirectorMedia;
+        const voice = normalizeVoice(asset.voice);
+        return voice ? { ...asset, voice } : { ...asset, voice: undefined };
+    });
 }
 
 function normalizeShots(raw: DirectorShot[] | undefined, fallback: DirectorShot[]): DirectorShot[] {
@@ -240,6 +269,7 @@ export function mediaReady(media?: DirectorMedia) {
 
 export type DirectorFileMap = {
     common: Array<string | undefined>;
+    voices?: Array<string | undefined>;
     byShot: Record<string, { extra?: string; start?: string; end?: string }>;
 };
 
@@ -252,6 +282,11 @@ export function buildDirectorTimeline(project: DirectorProject, files: DirectorF
     const totalFrames = frames.reduce((sum, count) => sum + count, 0);
     const continuityEnabled = shots.some((shot, index) => index > 0 && shot.continuity);
     const task = DIRECTOR_TASK_LABEL[project.mode];
+    const voiceFiles = files.voices || [];
+    const audioMode = project.mode === "r2v" && project.audioMode === "source" ? "source" : "generate";
+    const refAudios = project.mode === "r2v"
+        ? voiceFiles.flatMap((audioFile, index) => (audioFile ? [{ index, audioFile }] : []))
+        : [];
     const output = {
         mode: "fixed",
         width: size.width,
@@ -259,7 +294,7 @@ export function buildDirectorTimeline(project: DirectorProject, files: DirectorF
         longEdge: Math.max(size.width, size.height),
         maxExportFrames: 0,
         exportMode: "segments",
-        audioMode: "generate",
+        audioMode,
         refImageSize: "match",
         continuityEnabled,
         continuityOverlapFrames: continuityEnabled ? DIRECTOR_CONTINUITY_FRAMES : 0,
@@ -300,7 +335,7 @@ export function buildDirectorTimeline(project: DirectorProject, files: DirectorF
             prompt: project.commonPrompt,
             commonEnabled: Boolean(project.commonPrompt.trim() || files.common.some(Boolean)),
             refs: files.common.flatMap((imageFile, index) => (imageFile ? [{ index, imageFile }] : [])),
-            refAudios: [],
+            refAudios,
             refVideos: [],
         },
         segments: shots.map((shot, index) => {
@@ -312,6 +347,7 @@ export function buildDirectorTimeline(project: DirectorProject, files: DirectorF
                 taskType: task,
                 continuityFromPrev: index > 0 && shot.continuity,
                 refs: extra ? [{ index: 3, imageFile: extra }] : [],
+                refAudios: audioMode === "source" ? sourceVoiceRef(project, shot, voiceFiles) : [],
             };
         }),
     };
@@ -433,8 +469,44 @@ function fillEmptySlots(assets: DirectorMedia[], linked: DirectorMedia[]) {
     return next;
 }
 
-export function planDirectorUploads(project: DirectorProject, linked: DirectorMedia[] = []) {
-    const common = project.mode === "r2v" ? fillEmptySlots(project.commonAssets, linked) : [];
+function fillEmptyVoices(assets: DirectorMedia[], linked: DirectorMedia[]) {
+    const next = assets.map((asset) => ({ ...asset }));
+    const spare = linked.filter(mediaReady);
+    let cursor = 0;
+    for (const slot of next) {
+        if (mediaReady(slot.voice)) continue;
+        const link = spare[cursor++];
+        if (!link) break;
+        slot.voice = { ...link, id: slot.voice?.id || link.id, name: slot.voice?.name || link.name };
+    }
+    return next;
+}
+
+function sourceVoiceRef(project: DirectorProject, shot: DirectorShot, voiceFiles: Array<string | undefined>) {
+    for (let index = 0; index < project.commonAssets.length; index += 1) {
+        const person = project.commonAssets[index]?.name?.trim();
+        const audioFile = voiceFiles[index];
+        if (person && audioFile && shot.prompt.includes(person)) return [{ index, audioFile }];
+    }
+    return [];
+}
+
+export function assertDirectorVoicesReady(project: DirectorProject, common: DirectorMedia[] = project.commonAssets) {
+    if (project.mode !== "r2v" || project.audioMode !== "source") return;
+    if (!common.some((asset) => mediaReady(asset.voice))) throw new Error("请先给人物挂上音色。");
+}
+
+export function voiceUploadName(media: DirectorMedia | undefined, index: number) {
+    const source = `${media?.name || ""} ${media?.url || ""} ${media?.storageKey || ""}`.trim();
+    const match = source.match(/\.([a-z0-9]{2,4})(?:$|\?)/i);
+    const ext = match && /^(mp3|wav|m4a|aac|flac|ogg)$/i.test(match[1]) ? match[1].toLowerCase() : "wav";
+    return `audio_${index + 1}.${ext}`;
+}
+
+export function planDirectorUploads(project: DirectorProject, linked: DirectorMedia[] = [], linkedAudios: DirectorMedia[] = []) {
+    const common = project.mode === "r2v"
+        ? fillEmptyVoices(fillEmptySlots(project.commonAssets, linked), linkedAudios)
+        : [];
     const used = new Set(common.filter(mediaReady).map(mediaKey));
     const spare = linked.filter((item) => mediaReady(item) && !used.has(mediaKey(item)));
     let cursor = 0;

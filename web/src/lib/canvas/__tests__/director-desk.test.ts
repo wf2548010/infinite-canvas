@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
     activeShots,
     addDirectorShot,
+    assertDirectorVoicesReady,
     buildDirectorTimeline,
     buildDirectorWorkflow,
     createDirectorProject,
@@ -14,6 +15,7 @@ import {
     planDirectorUploads,
     readDirectorProject,
     resolveDirectorComfyui,
+    voiceUploadName,
     withDirectorRunSelection,
 } from "@/lib/canvas/director-desk";
 
@@ -154,5 +156,93 @@ describe("director desk timeline", () => {
         expect(next.fl2v).toHaveLength(2);
         expect(next.fl2v[1].continuity).toBe(true);
         expect(next.selectedFl2v).toBe(next.fl2v[1].id);
+    });
+
+    it("keeps an old project on generated audio with no reference audios", () => {
+        const timeline = buildDirectorTimeline(createDirectorProject(), { common: ["cast.png"], byShot: {} }) as {
+            output: { audioMode: string };
+            global: { refAudios: unknown[] };
+            segments: Array<{ refAudios?: unknown[] }>;
+        };
+        expect(timeline.output.audioMode).toBe("generate");
+        expect(timeline.global.refAudios).toEqual([]);
+        expect(timeline.segments.every((shot) => !shot.refAudios?.length)).toBe(true);
+    });
+
+    it("places ready voices on their original slots and leaves segments empty while generating", () => {
+        const project = readDirectorProject({
+            ...createDirectorProject(),
+            audioMode: "generate",
+            commonAssets: [
+                { id: "cast", name: "林夏" },
+                { id: "guest", name: "周晚", voice: { id: "voice-guest", name: "周晚", storageKey: "audio:guest" } },
+            ],
+        });
+        const timeline = buildDirectorTimeline(project, { common: [], voices: [undefined, "guest.wav"], byShot: {} }) as {
+            global: { refAudios: Array<{ index: number; audioFile: string }> };
+            segments: Array<{ refAudios?: unknown[] }>;
+        };
+        expect(timeline.global.refAudios).toEqual([{ index: 1, audioFile: "guest.wav" }]);
+        expect(timeline.segments.every((shot) => !shot.refAudios?.length)).toBe(true);
+    });
+
+    it("muxes the earliest named person's voice onto a source shot", () => {
+        const project = readDirectorProject({
+            ...createDirectorProject(),
+            audioMode: "source",
+            commonPrompt: "林夏一直在场",
+            commonAssets: [
+                { id: "cast", name: "林夏", voice: { id: "v1", name: "林夏", url: "blob:lin" } },
+                { id: "guest", name: "周晚", voice: { id: "v2", name: "周晚", url: "blob:zhou" } },
+            ],
+            r2v: [
+                { id: "s1", title: "独白", prompt: "周晚说完，林夏没有接话。", seconds: 5, run: true, status: "idle", continuity: false },
+                { id: "s2", title: "空镜", prompt: "雨打在伞面上。", seconds: 5, run: true, status: "idle", continuity: true },
+            ],
+        });
+        const timeline = buildDirectorTimeline(project, { common: [], voices: ["lin.wav", "zhou.wav"], byShot: {} }) as {
+            output: { audioMode: string };
+            segments: Array<{ refAudios: Array<{ index: number; audioFile: string }> }>;
+        };
+        expect(timeline.output.audioMode).toBe("source");
+        expect(timeline.segments[0].refAudios).toEqual([{ index: 0, audioFile: "lin.wav" }]);
+        expect(timeline.segments[1].refAudios).toEqual([]);
+    });
+
+    it("submits generated audio for first-last mode even when a voice was saved", () => {
+        const project = readDirectorProject({ ...createDirectorProject(), mode: "fl2v", audioMode: "source" });
+        const timeline = buildDirectorTimeline(project, { common: [], voices: ["lin.wav"], byShot: {} }) as {
+            output: { audioMode: string };
+            shots: unknown[];
+        };
+        expect(timeline.output.audioMode).toBe("generate");
+        expect(JSON.stringify(timeline)).not.toContain("refAudios");
+    });
+
+    it("rejects source mode before upload when no voice file is ready", () => {
+        const project = readDirectorProject({ ...createDirectorProject(), audioMode: "source" });
+        expect(() => assertDirectorVoicesReady(project)).toThrow("请先给人物挂上音色。");
+        const ready = readDirectorProject({
+            ...project,
+            commonAssets: [{ id: "cast", name: "林夏", voice: { id: "v", name: "林夏", url: "blob:lin" } }],
+        });
+        expect(() => assertDirectorVoicesReady(ready)).not.toThrow();
+    });
+
+    it("fills an empty voice slot from a linked audio without using it as a picture", () => {
+        const project = createDirectorProject();
+        const plan = planDirectorUploads(
+            project,
+            [{ id: "pic", name: "林夏", storageKey: "image:cast" }],
+            [{ id: "aud", name: "林夏音色", storageKey: "audio:lin" }],
+        );
+        expect(plan.common[0].storageKey).toBe("image:cast");
+        expect(plan.common[0].voice?.storageKey).toBe("audio:lin");
+        expect(plan.common[1].voice).toBeUndefined();
+    });
+
+    it("names an uploaded voice from its extension", () => {
+        expect(voiceUploadName({ id: "v", name: "林夏", url: "blob:lin.mp3" }, 0)).toBe("audio_1.mp3");
+        expect(voiceUploadName({ id: "v", name: "林夏" }, 1)).toBe("audio_2.wav");
     });
 });
