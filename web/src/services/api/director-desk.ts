@@ -1,4 +1,4 @@
-import { uploadMediaFile } from "@/services/file-storage";
+import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
 import type { AiConfig } from "@/stores/use-config-store";
 
@@ -13,6 +13,7 @@ import {
 } from "./comfyui";
 import {
     activeShots,
+    assertDirectorVoicesReady,
     buildDirectorTimeline,
     buildDirectorWorkflow,
     mapSegmentExportsToShots,
@@ -20,15 +21,26 @@ import {
     parseSegmentExportName,
     planDirectorUploads,
     resolveDirectorComfyui,
+    voiceUploadName,
     type DirectorFileMap,
     type DirectorMedia,
     type DirectorProject,
     type DirectorShot,
 } from "@/lib/canvas/director-desk";
 
+async function directorMediaUrl(media: DirectorMedia) {
+    const key = media.storageKey || "";
+    if (key.startsWith("image:")) return resolveImageUrl(key, media.url || "");
+    if (key) {
+        const stored = await resolveMediaUrl(key, "");
+        if (stored) return stored;
+    }
+    return media.url || "";
+}
+
 async function uploadDirectorMedia(baseUrl: string, token: string | undefined, media: DirectorMedia | undefined, filename: string, signal?: AbortSignal) {
     if (!media || !mediaReady(media)) return undefined;
-    const url = await resolveImageUrl(media.storageKey, media.url || "");
+    const url = await directorMediaUrl(media);
     if (!url) throw new Error(`素材「${media.name || filename}」读不到文件，请重新挂上后再生成。`);
     return uploadComfyuiAsset(baseUrl, token, url, filename, signal);
 }
@@ -43,8 +55,13 @@ export async function runDirectorProject(options: {
     const { baseUrl, token } = resolveDirectorComfyui(options.config);
     if (!baseUrl) throw new Error("请先在设置里填写 ComfyUI 地址。导演台使用全局配置里的 ComfyUI 地址。");
     const planned = planDirectorUploads(options.project, options.linked || []);
+    assertDirectorVoicesReady(options.project, planned.common);
     options.onProgress?.("正在上传素材");
 
+    const voices: Array<string | undefined> = [];
+    for (let index = 0; index < planned.common.length; index += 1) {
+        voices.push(await uploadDirectorMedia(baseUrl, token, planned.common[index]?.voice, voiceUploadName(planned.common[index]?.voice, index), options.signal));
+    }
     const common: Array<string | undefined> = [];
     for (let index = 0; index < planned.common.length; index += 1) {
         common.push(await uploadDirectorMedia(baseUrl, token, planned.common[index], `picture_${index + 1}.png`, options.signal));
@@ -58,7 +75,7 @@ export async function runDirectorProject(options: {
         };
     }
 
-    const timeline = buildDirectorTimeline(options.project, { common, byShot });
+    const timeline = buildDirectorTimeline(options.project, { common, voices, byShot });
     const seed = generateRandomSeed() % 1_000_000_000;
     const workflow = buildDirectorWorkflow(options.project, timeline, seed);
     const startedAt = Date.now() / 1000;
