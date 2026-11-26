@@ -190,6 +190,15 @@ test("canvas_director_apply rejects voice input while in first-last mode", () =>
     }), /音色参考只用于参考生视频模式/);
 });
 
+test("canvas_director_apply rejects reference voice while in first-last mode", () => {
+    assert.throws(() => buildCanvasToolRequest("canvas_director_apply", {
+        nodeId: "dir-1",
+        references: [{ name: "林夏", assetId: "asset-cast", voice: { assetId: "asset-voice" } }],
+    }, {
+        nodes: [{ id: "dir-1", type: "director", title: "雨夜", position: { x: 0, y: 0 }, width: 100, height: 100, metadata: { director: { title: "雨夜", mode: "fl2v", fl2v: [] } } }],
+    }), /音色参考只用于参考生视频模式/);
+});
+
 test("canvas_director_get reports the voice binding and audio mode", () => {
     const summary = summarizeDirectorNodes({
         nodes: [{
