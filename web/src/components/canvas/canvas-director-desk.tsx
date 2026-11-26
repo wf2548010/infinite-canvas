@@ -13,6 +13,7 @@ import {
     patchDirectorShot,
     planDirectorUploads,
     removeDirectorShot,
+    replaceDirectorPersonPicture,
     selectDirectorShot,
     selectedShot,
     shotRanges,
@@ -196,7 +197,7 @@ export function CanvasDirectorDesk({
                                 <p className="text-xs" style={{ color: theme.node.muted }}>{t("canvas.director.commonAssets")}</p>
                                 {project.commonAssets.map((asset, index) => (
                                     <div key={asset.id} className="space-y-1">
-                                        <AssetCard media={plan.common[index] || asset} slot={`Picture ${index + 1}`} onClick={() => chooseFile(asset, (media) => onChange({ ...project, commonAssets: project.commonAssets.map((item) => item.id === asset.id ? media : item), receipt: "" }))} />
+                                        <AssetCard media={plan.common[index] || asset} slot={`Picture ${index + 1}`} onClick={() => chooseFile(asset, (media) => onChange({ ...project, commonAssets: project.commonAssets.map((item) => item.id === asset.id ? replaceDirectorPersonPicture(item, media) : item), receipt: "" }))} />
                                         <button type="button" onClick={() => chooseVoice(asset)} className="block w-full px-2 py-1.5 text-left text-xs" style={{ border: `1px solid ${theme.node.stroke}` }}>
                                             <span>{t("canvas.director.voiceSlot", { index: index + 1 })}</span>
                                             <span className="block truncate" style={{ color: theme.node.muted }}>{mediaReady(plan.common[index]?.voice) ? plan.common[index]?.voice?.name : t("canvas.director.noVoice")}</span>

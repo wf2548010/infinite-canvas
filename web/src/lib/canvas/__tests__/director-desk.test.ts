@@ -15,6 +15,7 @@ import {
     parseSegmentExportName,
     planDirectorUploads,
     readDirectorProject,
+    replaceDirectorPersonPicture,
     resolveDirectorComfyui,
     voiceUploadName,
     withDirectorRunSelection,
@@ -228,6 +229,28 @@ describe("director desk timeline", () => {
             commonAssets: [{ id: "cast", name: "林夏", voice: { id: "v", name: "林夏", url: "blob:lin" } }],
         });
         expect(() => assertDirectorVoicesReady(ready)).not.toThrow();
+    });
+
+    it("does not assign a linked voice that already belongs to another person", () => {
+        const project = readDirectorProject({
+            ...createDirectorProject(),
+            commonAssets: [
+                { id: "cast", name: "林夏", storageKey: "image:cast", voice: { id: "v1", name: "林夏", storageKey: "audio:lin", url: "blob:lin.mp3" } },
+                { id: "guest", name: "周晚" },
+            ],
+        });
+        const plan = planDirectorUploads(project, [], [{ id: "aud", name: "林夏音色", storageKey: "audio:lin", url: "blob:lin.mp3" }]);
+        expect(plan.common[1].voice).toBeUndefined();
+    });
+
+    it("keeps the existing voice when replacing a person's picture", () => {
+        const person = { id: "cast", name: "林夏", storageKey: "image:old", voice: { id: "v", name: "林夏", url: "blob:lin" } };
+        const picture = { id: "media-new", name: "新图", storageKey: "image:new", url: "blob:new" };
+        expect(replaceDirectorPersonPicture(person, picture)).toMatchObject({
+            id: "cast",
+            storageKey: "image:new",
+            voice: person.voice,
+        });
     });
 
     it("fills an empty voice slot from a linked audio without using it as a picture", () => {

@@ -5,6 +5,7 @@ import { getNodeSpec, isRegisteredNodeType } from "@/lib/canvas/node-registry";
 import { validateInputConnection } from "@/lib/canvas/canvas-node-geometry";
 import { readDirectorProject, withDirectorRunSelection, type DirectorMedia } from "@/lib/canvas/director-desk";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata, type CanvasNodeTypeId, type ViewportTransform } from "@/types/canvas";
+import type { Asset } from "@/stores/use-asset-store";
 
 export type CanvasAgentOp =
     | { type: "add_node"; id?: string; nodeType?: CanvasNodeTypeId; title?: string; position?: { x: number; y: number }; x?: number; y?: number; width?: number; height?: number; metadata?: CanvasNodeMetadata }
@@ -106,6 +107,30 @@ export type DirectorAssetSource = {
     height?: number;
     mimeType?: string;
 };
+
+export function directorAssetSource(asset: Asset): DirectorAssetSource[] {
+    if (asset.kind === "image") {
+        return [{
+            id: asset.id,
+            title: asset.title,
+            storageKey: asset.data.storageKey,
+            url: asset.data.dataUrl || asset.coverUrl,
+            width: asset.data.width,
+            height: asset.data.height,
+            mimeType: asset.data.mimeType,
+        }];
+    }
+    if (asset.kind === "audio") {
+        return [{
+            id: asset.id,
+            title: asset.title,
+            storageKey: asset.data.storageKey,
+            url: asset.data.url,
+            mimeType: asset.data.mimeType,
+        }];
+    }
+    return [];
+}
 
 /** 把导演台里尚未落盘的素材参考图变成图片节点，并连到导演台。画布上已有同一张图时直接复用。 */
 export function materializeDirectorReferences(snapshot: Pick<CanvasAgentSnapshot, "nodes" | "connections">, assets: DirectorAssetSource[], hydrated = true) {

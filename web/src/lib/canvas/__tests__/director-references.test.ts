@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { materializeDirectorReferences } from "@/lib/canvas/canvas-agent-ops";
+import { directorAssetSource, materializeDirectorReferences } from "@/lib/canvas/canvas-agent-ops";
+import type { AudioAsset, ImageAsset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
 const cast = { id: "asset-cast", title: "林夏", storageKey: "image:cast", url: "blob:cast", width: 800, height: 1200 };
@@ -26,6 +27,43 @@ const director: CanvasNodeData = {
         },
     },
 };
+
+const assetBase = { coverUrl: "", tags: [], createdAt: "", updatedAt: "" };
+
+describe("directorAssetSource", () => {
+    it("includes image and audio library assets for director materialization", () => {
+        const image: ImageAsset = {
+            ...assetBase,
+            id: "img-1",
+            kind: "image",
+            title: "林夏",
+            data: { dataUrl: "blob:cast", storageKey: "image:cast", width: 800, height: 1200, bytes: 1, mimeType: "image/png" },
+        };
+        const audio: AudioAsset = {
+            ...assetBase,
+            id: "aud-1",
+            kind: "audio",
+            title: "林夏音色",
+            data: { url: "blob:lin.mp3", storageKey: "audio:lin", bytes: 1, mimeType: "audio/mpeg" },
+        };
+        expect(directorAssetSource(image)).toEqual([{
+            id: "img-1",
+            title: "林夏",
+            storageKey: "image:cast",
+            url: "blob:cast",
+            width: 800,
+            height: 1200,
+            mimeType: "image/png",
+        }]);
+        expect(directorAssetSource(audio)).toEqual([{
+            id: "aud-1",
+            title: "林夏音色",
+            storageKey: "audio:lin",
+            url: "blob:lin.mp3",
+            mimeType: "audio/mpeg",
+        }]);
+    });
+});
 
 describe("materializeDirectorReferences", () => {
     it("places an asset as an image node and connects it to the director", () => {

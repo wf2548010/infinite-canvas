@@ -469,9 +469,17 @@ function fillEmptySlots(assets: DirectorMedia[], linked: DirectorMedia[]) {
     return next;
 }
 
+function linkedVoiceKeys(voice: DirectorMedia) {
+    return [voice.storageKey, voice.url, voice.id].filter(Boolean) as string[];
+}
+
 function fillEmptyVoices(assets: DirectorMedia[], linked: DirectorMedia[]) {
     const next = assets.map((asset) => ({ ...asset }));
-    const spare = linked.filter(mediaReady);
+    const used = new Set(assets.flatMap((slot) => (mediaReady(slot.voice) ? linkedVoiceKeys(slot.voice!) : [])));
+    const spare = linked.filter((item) => {
+        if (!mediaReady(item)) return false;
+        return !linkedVoiceKeys(item).some((key) => used.has(key));
+    });
     let cursor = 0;
     for (const slot of next) {
         if (mediaReady(slot.voice)) continue;
@@ -535,6 +543,10 @@ export function collectLinkedDirectorMedia(nodes: LinkedDirectorNode[], connecti
         }
     }
     return { images, audios };
+}
+
+export function replaceDirectorPersonPicture(person: DirectorMedia, picture: DirectorMedia): DirectorMedia {
+    return { ...picture, id: person.id, name: person.name, voice: person.voice };
 }
 
 export function planDirectorUploads(project: DirectorProject, linked: DirectorMedia[] = [], linkedAudios: DirectorMedia[] = []) {

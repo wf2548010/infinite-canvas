@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, type Dispatch, type MutableR
 
 import i18n from "@/i18n";
 import { useAgentStore } from "@/stores/use-agent-store";
-import { applyCanvasAgentOps, type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
+import { applyCanvasAgentOps, directorAssetSource, materializeDirectorReferences, type CanvasAgentOp, type CanvasAgentSnapshot } from "@/lib/canvas/canvas-agent-ops";
+import { useAssetStore } from "@/stores/use-asset-store";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
 import type { CanvasConnection, CanvasNodeData, ContextMenuState, ViewportTransform } from "@/types/canvas";
 
@@ -50,6 +51,10 @@ export function useAgentBridge(params: AgentBridgeParams) {
                 before,
                 safeOps.filter((op) => op.type !== "run_generation"),
             );
+            const { assets, hydrated } = useAssetStore.getState();
+            const placed = materializeDirectorReferences(next, assets.flatMap(directorAssetSource), hydrated);
+            next.nodes = placed.nodes;
+            next.connections = placed.connections;
             nodesRef.current = next.nodes;
             connectionsRef.current = next.connections;
             selectedNodeIdsRef.current = new Set(next.selectedNodeIds);
