@@ -503,6 +503,40 @@ export function voiceUploadName(media: DirectorMedia | undefined, index: number)
     return `audio_${index + 1}.${ext}`;
 }
 
+export type LinkedDirectorNode = {
+    id: string;
+    type: string;
+    title: string;
+    metadata?: {
+        content?: string;
+        storageKey?: string;
+        images?: Array<{ id?: string; content?: string; storageKey?: string }>;
+    };
+};
+
+export function collectLinkedDirectorMedia(nodes: LinkedDirectorNode[], connections: Array<{ fromNodeId: string; toNodeId: string }>, directorId: string) {
+    const sources = new Set(connections.filter((item) => item.toNodeId === directorId).map((item) => item.fromNodeId));
+    const images: DirectorMedia[] = [];
+    const audios: DirectorMedia[] = [];
+    for (const item of nodes) {
+        if (!sources.has(item.id)) continue;
+        if (item.type === "image") {
+            const slots = item.metadata?.images?.filter((image) => image.content || image.storageKey) || [];
+            const pictures = slots.length ? slots : [{ id: item.id, content: item.metadata?.content, storageKey: item.metadata?.storageKey }];
+            pictures.filter((image) => image.content || image.storageKey).forEach((image) => images.push({
+                id: image.id || item.id,
+                name: item.title,
+                storageKey: image.storageKey,
+                url: image.content,
+            }));
+        }
+        if (item.type === "audio" && (item.metadata?.content || item.metadata?.storageKey)) {
+            audios.push({ id: item.id, name: item.title, storageKey: item.metadata?.storageKey, url: item.metadata?.content });
+        }
+    }
+    return { images, audios };
+}
+
 export function planDirectorUploads(project: DirectorProject, linked: DirectorMedia[] = [], linkedAudios: DirectorMedia[] = []) {
     const common = project.mode === "r2v"
         ? fillEmptyVoices(fillEmptySlots(project.commonAssets, linked), linkedAudios)

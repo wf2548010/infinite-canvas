@@ -22,7 +22,7 @@ import {
     type DirectorShot,
 } from "@/lib/canvas/director-desk";
 import { runDirectorProject } from "@/services/api/director-desk";
-import { resolveMediaUrl } from "@/services/file-storage";
+import { resolveMediaUrl, uploadMediaFile } from "@/services/file-storage";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { useConfigStore } from "@/stores/use-config-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -30,12 +30,14 @@ import { useThemeStore } from "@/stores/use-theme-store";
 export function CanvasDirectorDesk({
     project,
     linkedImages,
+    linkedAudios,
     onChange,
     onGenerated,
     onClose,
 }: {
     project: DirectorProject;
     linkedImages: DirectorMedia[];
+    linkedAudios: DirectorMedia[];
     onChange: (project: DirectorProject) => void;
     onGenerated?: (project: DirectorProject) => void;
     onClose: () => void;
@@ -45,7 +47,9 @@ export function CanvasDirectorDesk({
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const config = useConfigStore((state) => state.config);
     const fileRef = useRef<HTMLInputElement>(null);
+    const voiceRef = useRef<HTMLInputElement>(null);
     const pendingUpload = useRef<((media: DirectorMedia) => void) | null>(null);
+    const pendingVoiceAsset = useRef<DirectorMedia | null>(null);
     const latest = useRef(project);
     latest.current = project;
     const shots = activeShots(project);
@@ -58,7 +62,7 @@ export function CanvasDirectorDesk({
     const size = directorSize(project);
     const pixel = `${size.width}×${size.height}`;
     const hairline = `1px solid ${theme.node.stroke}`;
-    const plan = planDirectorUploads(project, linkedImages);
+    const plan = planDirectorUploads(project, linkedImages, linkedAudios);
 
     function chooseFile(current: DirectorMedia | undefined, apply: (media: DirectorMedia) => void) {
         pendingUpload.current = (media) => apply({ ...media, id: current?.id || media.id, name: current?.name || media.name });
@@ -82,11 +86,40 @@ export function CanvasDirectorDesk({
         }
     }
 
+    function chooseVoice(asset: DirectorMedia) {
+        pendingVoiceAsset.current = asset;
+        voiceRef.current?.click();
+    }
+
+    async function onPickedVoiceFile(file?: File) {
+        const asset = pendingVoiceAsset.current;
+        pendingVoiceAsset.current = null;
+        if (!file || !asset) return;
+        try {
+            const uploaded = await uploadMediaFile(file, "audio");
+            onChange({
+                ...project,
+                receipt: "",
+                commonAssets: project.commonAssets.map((item) => item.id === asset.id ? {
+                    ...item,
+                    voice: {
+                        id: asset.voice?.id || `voice-${asset.id}`,
+                        name: file.name.replace(/\.[^.]+$/, ""),
+                        storageKey: uploaded.storageKey,
+                        url: uploaded.url,
+                    },
+                } : item),
+            });
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : t("canvas.director.uploadFailed"));
+        }
+    }
+
     async function generate() {
         const started = latest.current;
         onChange({ ...started, busy: true, receipt: "" });
         try {
-            const result = await runDirectorProject({ config, project: started, linked: linkedImages });
+            const result = await runDirectorProject({ config, project: started, linked: linkedImages, linkedAudios });
             const current = latest.current;
             const key = started.mode === "r2v" ? "r2v" : "fl2v";
             const done = new Map(result[key].map((shot) => [shot.id, shot]));
@@ -129,6 +162,12 @@ export function CanvasDirectorDesk({
                     <Pill active={project.mode === "fl2v"} onClick={() => onChange({ ...project, mode: "fl2v", receipt: "" })}>{t("canvas.director.frames")}</Pill>
                     <Pill active={project.aspect === "16:9"} onClick={() => onChange({ ...project, aspect: "16:9", receipt: "" })}>16:9</Pill>
                     <Pill active={project.aspect === "9:16"} onClick={() => onChange({ ...project, aspect: "9:16", receipt: "" })}>9:16</Pill>
+                    {project.mode === "r2v" ? (
+                        <>
+                            <Pill active={project.audioMode !== "source"} onClick={() => onChange({ ...project, audioMode: "generate", receipt: "" })}>{t("canvas.director.generateVoice")}</Pill>
+                            <Pill active={project.audioMode === "source"} onClick={() => onChange({ ...project, audioMode: "source", receipt: "" })}>{t("canvas.director.sourceVoice")}</Pill>
+                        </>
+                    ) : null}
                     <select
                         value={project.megapixel}
                         onChange={(event) => onChange({ ...project, megapixel: event.target.value as DirectorProject["megapixel"], receipt: "" })}
@@ -156,7 +195,13 @@ export function CanvasDirectorDesk({
                             <>
                                 <p className="text-xs" style={{ color: theme.node.muted }}>{t("canvas.director.commonAssets")}</p>
                                 {project.commonAssets.map((asset, index) => (
-                                    <AssetCard key={asset.id} media={plan.common[index] || asset} slot={`Picture ${index + 1}`} onClick={() => chooseFile(asset, (media) => onChange({ ...project, commonAssets: project.commonAssets.map((item) => item.id === asset.id ? media : item), receipt: "" }))} />
+                                    <div key={asset.id} className="space-y-1">
+                                        <AssetCard media={plan.common[index] || asset} slot={`Picture ${index + 1}`} onClick={() => chooseFile(asset, (media) => onChange({ ...project, commonAssets: project.commonAssets.map((item) => item.id === asset.id ? media : item), receipt: "" }))} />
+                                        <button type="button" onClick={() => chooseVoice(asset)} className="block w-full px-2 py-1.5 text-left text-xs" style={{ border: `1px solid ${theme.node.stroke}` }}>
+                                            <span>{t("canvas.director.voiceSlot", { index: index + 1 })}</span>
+                                            <span className="block truncate" style={{ color: theme.node.muted }}>{mediaReady(plan.common[index]?.voice) ? plan.common[index]?.voice?.name : t("canvas.director.noVoice")}</span>
+                                        </button>
+                                    </div>
                                 ))}
                                 {project.commonAssets.length < 3 ? <TextButton label={t("canvas.director.addAsset")} onClick={() => onChange({ ...project, commonAssets: [...project.commonAssets, { id: `asset-${project.commonAssets.length + 1}`, name: t("canvas.director.assetName", { index: project.commonAssets.length + 1 }) }], receipt: "" })} /> : null}
                                 {selected.extra || framePlan?.extra ? (
@@ -175,7 +220,7 @@ export function CanvasDirectorDesk({
                                 <p className="text-xs leading-5" style={{ color: theme.node.muted }}>{t("canvas.director.frameHint")}</p>
                             </>
                         )}
-                        {linkedImages.length ? (
+                        {linkedImages.length || linkedAudios.length ? (
                             <p className="text-xs leading-5" style={{ color: theme.node.muted }}>{t("canvas.director.linkedHint")}</p>
                         ) : null}
                     </div>
@@ -260,6 +305,11 @@ export function CanvasDirectorDesk({
                     const file = event.target.files?.[0];
                     event.target.value = "";
                     void onPickedFile(file);
+                }} />
+                <input ref={voiceRef} type="file" accept="audio/*" className="hidden" onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    void onPickedVoiceFile(file);
                 }} />
             </div>
         </div>

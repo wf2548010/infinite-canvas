@@ -106,7 +106,7 @@ import {
     updateNodeGenerationProgress,
 } from "@/lib/canvas/canvas-generation-helpers";
 import { onCanvasEvent } from "@/lib/canvas/canvas-event-bus";
-import { directorRunClips, readDirectorProject } from "@/lib/canvas/director-desk";
+import { collectLinkedDirectorMedia, directorRunClips, readDirectorProject } from "@/lib/canvas/director-desk";
 import { runDirectorProject } from "@/services/api/director-desk";
 import { getNodeDefinition, isBuiltinNodeType as isBuiltinType, useNodeRegistryVersion } from "@/lib/canvas/node-registry";
 import { registerBuiltinNodes } from "@/components/canvas/nodes/builtin-nodes";
@@ -310,19 +310,8 @@ function InfiniteCanvasPage() {
     const directorDesk = useMemo(() => {
         const node = nodes.find((item) => item.id === directorNodeId);
         if (!node || node.type !== CanvasNodeType.Director) return null;
-        const sources = new Set(connections.filter((item) => item.toNodeId === node.id).map((item) => item.fromNodeId));
-        const linked = nodes.flatMap((item) => {
-            if (!sources.has(item.id) || item.type !== CanvasNodeType.Image) return [];
-            const slots = item.metadata?.images?.filter((image) => image.content || image.storageKey) || [];
-            const images = slots.length ? slots : [{ id: item.id, content: item.metadata?.content, storageKey: item.metadata?.storageKey }];
-            return images.filter((image) => image.content || image.storageKey).map((image) => ({
-                id: image.id || item.id,
-                name: item.title,
-                storageKey: image.storageKey,
-                url: image.content,
-            }));
-        });
-        return { node, project: readDirectorProject(node.metadata?.director), linked };
+        const linked = collectLinkedDirectorMedia(nodes, connections, node.id);
+        return { node, project: readDirectorProject(node.metadata?.director), linked: linked.images, linkedAudios: linked.audios };
     }, [connections, directorNodeId, nodes]);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
     const [pluginManagerOpen, setPluginManagerOpen] = useState(false);
@@ -4189,18 +4178,7 @@ function InfiniteCanvasPage() {
         const node = nodesRef.current.find((item) => item.id === nodeId && item.type === CanvasNodeType.Director);
         if (!node) throw new Error("找不到导演台");
         const project = readDirectorProject(node.metadata?.director);
-        const sources = new Set(connectionsRef.current.filter((item) => item.toNodeId === nodeId).map((item) => item.fromNodeId));
-        const linked = nodesRef.current.flatMap((item) => {
-            if (!sources.has(item.id) || item.type !== CanvasNodeType.Image) return [];
-            const slots = item.metadata?.images?.filter((image) => image.content || image.storageKey) || [];
-            const images = slots.length ? slots : [{ id: item.id, content: item.metadata?.content, storageKey: item.metadata?.storageKey }];
-            return images.filter((image) => image.content || image.storageKey).map((image) => ({
-                id: image.id || item.id,
-                name: item.title,
-                storageKey: image.storageKey,
-                url: image.content,
-            }));
-        });
+        const { images: linked, audios: linkedAudios } = collectLinkedDirectorMedia(nodesRef.current, connectionsRef.current, nodeId);
         const write = (next: ReturnType<typeof readDirectorProject>) => {
             nodesRef.current = nodesRef.current.map((item) => item.id === nodeId ? { ...item, title: next.title || item.title, metadata: { ...item.metadata, director: next } } : item);
             setNodes(nodesRef.current);
@@ -4208,7 +4186,7 @@ function InfiniteCanvasPage() {
         setDirectorNodeId(nodeId);
         write({ ...project, busy: true, receipt: "" });
         try {
-            const result = await runDirectorProject({ config: effectiveConfig, project, linked });
+            const result = await runDirectorProject({ config: effectiveConfig, project, linked, linkedAudios });
             write(result);
             publishDirectorOutputs(nodeId, result);
         } catch (error) {
@@ -5102,6 +5080,7 @@ function InfiniteCanvasPage() {
                     <CanvasDirectorDesk
                         project={directorDesk.project}
                         linkedImages={directorDesk.linked}
+                        linkedAudios={directorDesk.linkedAudios}
                         onChange={(next) => setNodes((prev) => prev.map((node) => node.id === directorDesk.node.id ? { ...node, title: next.title || node.title, metadata: { ...node.metadata, director: next } } : node))}
                         onGenerated={(next) => publishDirectorOutputs(directorDesk.node.id, next)}
                         onClose={() => setDirectorNodeId(null)}

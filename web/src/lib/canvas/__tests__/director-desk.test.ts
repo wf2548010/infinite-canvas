@@ -6,6 +6,7 @@ import {
     assertDirectorVoicesReady,
     buildDirectorTimeline,
     buildDirectorWorkflow,
+    collectLinkedDirectorMedia,
     createDirectorProject,
     directorRunClips,
     directorSize,
@@ -244,5 +245,19 @@ describe("director desk timeline", () => {
     it("names an uploaded voice from its extension", () => {
         expect(voiceUploadName({ id: "v", name: "林夏", url: "blob:lin.mp3" }, 0)).toBe("audio_1.mp3");
         expect(voiceUploadName({ id: "v", name: "林夏" }, 1)).toBe("audio_2.wav");
+    });
+
+    it("splits linked images and audios for the director desk", () => {
+        const linked = collectLinkedDirectorMedia([
+            { id: "dir", type: "director", title: "雨夜" },
+            { id: "img", type: "image", title: "林夏", metadata: { content: "blob:cast", storageKey: "image:cast" } },
+            { id: "aud", type: "audio", title: "林夏音色", metadata: { content: "blob:lin.mp3", storageKey: "audio:lin" } },
+            { id: "other", type: "audio", title: "没连上", metadata: { content: "blob:nope", storageKey: "audio:nope" } },
+        ], [
+            { fromNodeId: "img", toNodeId: "dir" },
+            { fromNodeId: "aud", toNodeId: "dir" },
+        ], "dir");
+        expect(linked.images).toEqual([{ id: "img", name: "林夏", storageKey: "image:cast", url: "blob:cast" }]);
+        expect(linked.audios).toEqual([{ id: "aud", name: "林夏音色", storageKey: "audio:lin", url: "blob:lin.mp3" }]);
     });
 });

@@ -49,12 +49,13 @@ export async function runDirectorProject(options: {
     config: AiConfig;
     project: DirectorProject;
     linked?: DirectorMedia[];
+    linkedAudios?: DirectorMedia[];
     signal?: AbortSignal;
     onProgress?: (text: string) => void;
 }): Promise<DirectorProject> {
     const { baseUrl, token } = resolveDirectorComfyui(options.config);
     if (!baseUrl) throw new Error("请先在设置里填写 ComfyUI 地址。导演台使用全局配置里的 ComfyUI 地址。");
-    const planned = planDirectorUploads(options.project, options.linked || []);
+    const planned = planDirectorUploads(options.project, options.linked || [], options.linkedAudios || []);
     assertDirectorVoicesReady(options.project, planned.common);
     options.onProgress?.("正在上传素材");
 
