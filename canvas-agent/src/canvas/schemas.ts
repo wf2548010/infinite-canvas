@@ -128,6 +128,16 @@ export const toolInputSchemas = {
         aspect: z.enum(["16:9", "9:16"]).optional(),
         megapixel: z.enum(["0.4", "0.5", "0.98"]).optional(),
         commonPrompt: z.string().optional(),
+        audioMode: z.enum(["generate", "source"]).optional(),
+        references: z.array(z.object({
+            name: z.string(),
+            nodeId: z.string().optional(),
+            assetId: z.string().optional(),
+            voice: z.object({
+                nodeId: z.string().optional(),
+                assetId: z.string().optional(),
+            }).optional(),
+        })).max(3).optional(),
         shots: z.array(z.object({
             id: z.string().optional(),
             title: z.string().optional(),
@@ -176,8 +186,8 @@ export const toolDescriptions: Record<ToolName, string> = {
     canvas_select_nodes: "设置当前选中节点。",
     canvas_set_viewport: "调整画布视口。",
     canvas_run_generation: "触发指定节点生成（mode 可选 text/image/video/audio），通常用于配置节点或文本/图片/视频/音频节点。",
-    canvas_director_get: "读取当前画布上的导演台。返回片名、模式、分段标题、提示词、时长、是否勾选生成、是否已有成片。nodeId 可指定一个导演台；不传则返回全部。",
-    canvas_director_apply: "创建或更新导演台。不传 nodeId 时新建。mode 为 r2v（参考素材）或 fl2v（首尾帧）。shots 会替换当前模式的分段；每段 prompt 必填，seconds 只能是 5、10 或 15。不会开始生成。",
+    canvas_director_get: "读取当前画布上的导演台。返回片名、模式、共用参考图的名字和是否已绑定图片、以及音色是否已绑定、分段标题、提示词、时长、是否勾选生成、是否已有成片。nodeId 可指定一个导演台；不传则返回全部。",
+    canvas_director_apply: "创建或更新导演台。不传 nodeId 时新建。mode 为 r2v（参考素材）或 fl2v（首尾帧）。references 最多 3 张，用于 r2v 的人物和场景一致性；每项要有 name，并指定画布图片节点 nodeId 或素材库 assetId。画布上已有的图直接连接，素材库的图会先落成图片节点再连接。shots 会替换当前模式的分段；每段 prompt 必填，seconds 只能是 5、10 或 15。不会开始生成。audioMode 为 generate（生成声音，默认）或 source（用原声）。references[].voice 给这个人物挂一条音色，指定音频节点 nodeId 或素材库 assetId。首尾帧模式不能设置音色或用原声。",
     canvas_director_generate: "开始生成导演台里勾选的分段。shotIds 只生成这些分段。调用后立即返回，生成在画布里继续；用 canvas_director_get 看 busy 和每段是否已有成片。",
     generation_get_status: "查询当前活动网页的生成任务状态。默认返回画布、生图工作台和视频工作台最近任务；可用 scope 过滤来源，用 taskId 查询工作台任务，用 nodeIds 查询画布节点。",
     workbench_image_get_config: "读取生图工作台的当前参数和可选项（可用模型、质量、尺寸/宽高比、张数范围），在调用 workbench_image_generate 前先了解可选值。",

@@ -190,12 +190,81 @@ function directorApplyOps(input: Record<string, unknown>, state: CanvasSnapshot 
     const existing = requestedId ? findNode(state, requestedId) : undefined;
     if (requestedId && (!existing || existing.type !== "director")) throw new Error("找不到这个导演台节点。");
     const project = mergeDirectorProject(existing?.metadata?.director, input);
-    const title = project.title;
-    if (!existing) {
-        const id = `director-${crypto.randomUUID()}`;
-        return [{ type: "add_node", id, nodeType: "director", title, position: { x: nextCanvasX(state), y: 0 }, metadata: { status: "idle", director: project } }, { type: "select_nodes", ids: [id] }];
+    const mode = project.mode === "fl2v" ? "fl2v" : "r2v";
+    const asksForVoice = input.audioMode === "source" || (Array.isArray(input.references) && input.references.some((item) => item && typeof item === "object" && "voice" in (item as object)));
+    if (mode === "fl2v" && asksForVoice) throw new Error("音色参考只用于参考生视频模式。");
+    const references = directorReferences(input, state);
+    if (references) {
+        if (project.mode === "fl2v") throw new Error("共用参考图只用于参考生视频模式。");
+        project.commonAssets = references.assets;
     }
-    return [{ type: "update_node", id: existing.id, patch: { title }, metadata: { director: project } }];
+    const title = project.title;
+    const id = existing?.id || `director-${crypto.randomUUID()}`;
+    const nodeOps = existing
+        ? [{ type: "update_node", id, patch: { title }, metadata: { director: project } }]
+        : [{ type: "add_node", id, nodeType: "director", title, position: { x: nextCanvasX(state), y: 0 }, metadata: { status: "idle", director: project } }, { type: "select_nodes", ids: [id] }];
+    const connectOps = (references?.nodeIds || []).filter((fromNodeId) => !connected(state, fromNodeId, id)).map((fromNodeId) => ({ type: "connect_nodes", fromNodeId, toNodeId: id }));
+    return [...nodeOps, ...connectOps];
+}
+
+function directorReferences(input: Record<string, unknown>, state: CanvasSnapshot | null) {
+    if (!Array.isArray(input.references)) return undefined;
+    if (input.references.length > 3) throw new Error("参考生视频最多使用 3 张共用参考图。");
+    const seenImages = new Set<string>();
+    const seenVoices = new Set<string>();
+    const assets = input.references.map((item) => referenceAsset(item, state, seenImages, seenVoices));
+    const nodeIds = assets.flatMap((asset) => {
+        const row = asset as Record<string, unknown>;
+        const voice = row.voice && typeof row.voice === "object" ? row.voice as Record<string, unknown> : undefined;
+        return [row.nodeId, voice?.nodeId].filter((id): id is string => typeof id === "string" && Boolean(id));
+    });
+    return { assets, nodeIds };
+}
+
+function referenceAsset(item: unknown, state: CanvasSnapshot | null, seenImages: Set<string>, seenVoices: Set<string>) {
+    const reference = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    const name = stringOr(reference.name, "");
+    if (!name) throw new Error("参考图需要名字。");
+    const nodeId = typeof reference.nodeId === "string" ? reference.nodeId : "";
+    const assetId = typeof reference.assetId === "string" ? reference.assetId : "";
+    if (!nodeId && !assetId) throw new Error("参考图需要指定图片节点或素材。");
+    const key = nodeId ? `node:${nodeId}` : `asset:${assetId}`;
+    if (seenImages.has(key)) throw new Error("同一张参考图不能绑定两次。");
+    seenImages.add(key);
+    if (!nodeId) {
+        const voiceInput = reference.voice && typeof reference.voice === "object" ? reference.voice as Record<string, unknown> : undefined;
+        const voice = voiceInput ? voiceReference(voiceInput, name, state, seenVoices) : undefined;
+        const asset = { id: assetId, name, assetId };
+        return voice ? { ...asset, voice } : asset;
+    }
+    const node = findNode(state, nodeId);
+    if (!node) throw new Error("找不到参考图节点。");
+    if (node.type !== "image") throw new Error("参考图必须是图片节点。");
+    const storageKey = typeof node.metadata?.storageKey === "string" ? node.metadata.storageKey : undefined;
+    const url = typeof node.metadata?.content === "string" ? node.metadata.content : undefined;
+    const asset = { id: node.id, name, nodeId: node.id, ...(storageKey ? { storageKey } : {}), ...(url ? { url } : {}) };
+    const voiceInput = reference.voice && typeof reference.voice === "object" ? reference.voice as Record<string, unknown> : undefined;
+    const voice = voiceInput ? voiceReference(voiceInput, name, state, seenVoices) : undefined;
+    return voice ? { ...asset, voice } : asset;
+}
+
+function voiceReference(input: Record<string, unknown>, personName: string, state: CanvasSnapshot | null, seen: Set<string>) {
+    const nodeId = typeof input.nodeId === "string" ? input.nodeId : "";
+    const assetId = typeof input.assetId === "string" ? input.assetId : "";
+    if (!nodeId && !assetId) throw new Error("音色需要指定音频节点或素材。");
+    const key = nodeId ? `node:${nodeId}` : `asset:${assetId}`;
+    if (seen.has(key)) throw new Error("同一条音频不能绑到两个人物。");
+    seen.add(key);
+    if (!nodeId) return { id: assetId, name: personName, assetId };
+    const node = findNode(state, nodeId);
+    if (!node || node.type !== "audio") throw new Error("音色必须是音频节点。");
+    const storageKey = typeof node.metadata?.storageKey === "string" ? node.metadata.storageKey : undefined;
+    const url = typeof node.metadata?.content === "string" ? node.metadata.content : undefined;
+    return { id: node.id, name: node.title || personName, nodeId: node.id, ...(storageKey ? { storageKey } : {}), ...(url ? { url } : {}) };
+}
+
+function connected(state: CanvasSnapshot | null, fromNodeId: string, toNodeId: string) {
+    return (state?.connections || []).some((connection) => connection.fromNodeId === fromNodeId && connection.toNodeId === toNodeId);
 }
 
 function mergeDirectorProject(raw: unknown, input: Record<string, unknown>) {
@@ -215,6 +284,9 @@ function mergeDirectorProject(raw: unknown, input: Record<string, unknown>) {
         aspect,
         megapixel,
         commonPrompt: typeof input.commonPrompt === "string" ? input.commonPrompt : existing.commonPrompt || "",
+        audioMode: input.audioMode === "source" || input.audioMode === "generate"
+            ? input.audioMode
+            : existing.audioMode === "source" ? "source" : "generate",
         [key]: shots,
     };
 }
@@ -249,6 +321,19 @@ function compactDirector(raw: unknown) {
         status: shot?.status === "generated" ? "generated" : "idle",
         hasVideo: Boolean(shot?.videoStorageKey || shot?.videoUrl),
     })) : [];
+    const references = Array.isArray(project.commonAssets) ? project.commonAssets.slice(0, 3).map((asset) => {
+        const name = asset?.name || "";
+        const nodeId = asset?.nodeId;
+        const assetId = asset?.assetId;
+        const ready = Boolean(asset?.storageKey || asset?.url);
+        const voice = asset?.voice;
+        const voiceSummary = voice ? {
+            ...(voice.nodeId ? { nodeId: voice.nodeId } : {}),
+            ...(voice.assetId ? { assetId: voice.assetId } : {}),
+            ready: Boolean(voice.storageKey || voice.url),
+        } : undefined;
+        return { name, ...(nodeId ? { nodeId } : {}), ...(assetId ? { assetId } : {}), ready, ...(voiceSummary ? { voice: voiceSummary } : {}) };
+    }) : [];
     return {
         title: project.title,
         mode: project.mode,
@@ -257,6 +342,8 @@ function compactDirector(raw: unknown) {
         commonPrompt: project.commonPrompt,
         busy: Boolean(project.busy),
         receipt: project.receipt || "",
+        audioMode: project.audioMode === "source" ? "source" : "generate",
+        references,
         r2v: shots(project.r2v),
         fl2v: shots(project.fl2v),
     };
