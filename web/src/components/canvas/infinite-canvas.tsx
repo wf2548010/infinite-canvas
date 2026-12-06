@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 
 import { canvasThemes, type CanvasBackgroundMode } from "@/lib/canvas-theme";
+import { resolveCanvasWheelAction } from "@/lib/canvas/canvas-wheel";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { ViewportTransform } from "@/types/canvas";
 
@@ -86,9 +87,28 @@ export function InfiniteCanvas({ containerRef, viewport, tool, backgroundMode = 
 
     const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
-        if (target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown")) return;
+        const blocked = Boolean(
+            target?.closest("[data-canvas-no-zoom],.ant-modal,.ant-popover,.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown"),
+        );
+        const action = resolveCanvasWheelAction({
+            deltaX: event.deltaX,
+            deltaY: event.deltaY,
+            ctrlKey: event.ctrlKey,
+            metaKey: event.metaKey,
+            blocked,
+        });
+        if (action.type === "ignore") return;
 
-        const delta = -event.deltaY;
+        if (action.type === "pan") {
+            onViewportChange({
+                x: viewport.x + action.dx,
+                y: viewport.y + action.dy,
+                k: viewport.k,
+            });
+            return;
+        }
+
+        const delta = -action.deltaY;
         const factor = Math.pow(1.1, delta / 100);
         const newScale = Math.min(Math.max(viewport.k * factor, 0.05), 5);
         const rect = containerRef.current?.getBoundingClientRect();
