@@ -7,6 +7,11 @@ description: Implemented changes that still need manual verification
 
 The current release needs manual verification in these areas:
 
+- 触控板平移与刷新只接续：
+  - 笔记本触控板双指上下左右滑动应平移画布；捏合应缩放；节点底部提示词面板内滚动不受影响。
+  - 生成进行中刷新页面：有 jobId 的任务自动接续，开发者工具 Network 不应出现新的 `POST /prompt`；结果能拉回节点。
+  - 无 jobId 的中断任务保持中断提示，不自动提交；仅手动「重新生成」才新提交。
+  - 鼠标中键、空格拖拽、平移工具行为与改前一致。
 - 导演台节点：
   - 工具栏点「导演台」，确认出现透明卡片并自动打开导演台；双击卡片或点「打开导演台」也能打开。
   - 参考素材与首尾帧可切换，16:9 / 9:16 和 0.4 / 0.5 / 0.98 尺寸只在这三档里变化。采样步数、采样器不出现在界面上。
