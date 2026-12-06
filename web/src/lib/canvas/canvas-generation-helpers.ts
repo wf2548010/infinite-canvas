@@ -372,6 +372,30 @@ export function countInterruptedTasks(nodes: CanvasNodeData[]): number {
     return count;
 }
 
+export type InterruptedResumeTask = { nodeId: string; imageId?: string };
+
+export function collectInterruptedResumeTasks(nodes: CanvasNodeData[]): InterruptedResumeTask[] {
+    const tasks: InterruptedResumeTask[] = [];
+    for (const node of nodes) {
+        if (!hasInterruptedGeneration(node)) continue;
+        const interruptedImages = node.metadata?.images?.filter(
+            (img) => img.status === "error" && isInterruptedGenerationError(img.errorDetails),
+        );
+        if (interruptedImages && interruptedImages.length > 0) {
+            for (const img of interruptedImages) {
+                if (img.jobId || node.metadata?.jobId) {
+                    tasks.push({ nodeId: node.id, imageId: img.id });
+                }
+            }
+            continue;
+        }
+        if (node.metadata?.jobId) {
+            tasks.push({ nodeId: node.id });
+        }
+    }
+    return tasks;
+}
+
 export function resetInterruptedGeneration(nodes: CanvasNodeData[]) {
     return nodes.map((node) => {
         const hasInterruptedImages = node.metadata?.images?.some(

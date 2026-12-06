@@ -98,6 +98,7 @@ import {
     isInterruptedGenerationError,
     isResumableGenerationJob,
     loadGenerationContext,
+    collectInterruptedResumeTasks,
     resetInterruptedGeneration,
     restoreGenerationContext,
     getVideoToolCategory,
@@ -4594,13 +4595,29 @@ function InfiniteCanvasPage() {
         [handleRetryNode, interruptedNodes],
     );
 
-    // 页面刷新中断任务自动恢复机制：页面加载完成后，若检测到存在刷新中断任务，自动无感触发接续恢复
+    const resumeInterruptedByJobId = useCallback(async () => {
+        const resumeTargets = collectInterruptedResumeTasks(nodesRef.current);
+        setIsResumingInterrupted(true);
+        try {
+            await Promise.allSettled(
+                resumeTargets.map((task) => {
+                    const node = nodesRef.current.find((item) => item.id === task.nodeId);
+                    if (!node) return Promise.resolve();
+                    return Promise.resolve(handleRetryNode(node, task.imageId, "resume"));
+                }),
+            );
+        } finally {
+            setIsResumingInterrupted(false);
+        }
+    }, [handleRetryNode]);
+
+    // 页面刷新中断任务自动恢复：只接续有 jobId 的任务，绝不 fallback 重新提交
     useEffect(() => {
         if (!projectLoaded || autoResumeTriggered || isViewerRef.current) return;
         if (interruptedTaskCount > 0) {
             setAutoResumeTriggered(true);
             void (async () => {
-                await handleBatchRetryInterrupted();
+                await resumeInterruptedByJobId();
                 setTimeout(() => {
                     const remaining = countInterruptedTasks(nodesRef.current.filter(hasInterruptedGeneration));
                     if (remaining > 0) {
@@ -4609,7 +4626,7 @@ function InfiniteCanvasPage() {
                 }, 500);
             })();
         }
-    }, [projectLoaded, autoResumeTriggered, interruptedTaskCount, handleBatchRetryInterrupted]);
+    }, [projectLoaded, autoResumeTriggered, interruptedTaskCount, resumeInterruptedByJobId]);
     const handleNodeContextMenu = useCallback((event: ReactMouseEvent, nodeId: string) => {
         event.preventDefault();
         event.stopPropagation();
@@ -4723,7 +4740,7 @@ function InfiniteCanvasPage() {
                         count={interruptedTaskCount}
                         resuming={isResumingInterrupted}
                         failed={autoResumeFailed && !isResumingInterrupted}
-                        onResumeAll={() => void handleBatchRetryInterrupted(undefined, true)}
+                        onResumeAll={() => void resumeInterruptedByJobId()}
                         onDismiss={() => setInterruptedBannerDismissed(true)}
                     />
                 ) : null}

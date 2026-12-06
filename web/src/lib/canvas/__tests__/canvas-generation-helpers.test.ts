@@ -21,6 +21,7 @@ import {
     isResumableGenerationJob,
     isTimeoutGenerationError,
     loadGenerationContext,
+    collectInterruptedResumeTasks,
     resetInterruptedGeneration,
     restoreGenerationContext,
     shouldMarkGenerationSourceStatus,
@@ -625,6 +626,66 @@ describe("isResumableGenerationJob", () => {
         expect(isResumableGenerationJob({ jobId: "job-1" })).toBe(true);
         expect(isResumableGenerationJob({ isTimeout: true })).toBe(false);
         expect(isResumableGenerationJob(null)).toBe(false);
+    });
+});
+
+describe("collectInterruptedResumeTasks", () => {
+    it("only returns resume targets that still have a jobId", () => {
+        const withImageJob = makeNode(
+            CanvasNodeType.Image,
+            {
+                status: "error",
+                errorDetails: "页面刷新后生成已中断，请重新生成。",
+                images: [
+                    {
+                        id: "img-ok",
+                        status: "error",
+                        errorDetails: "页面刷新后生成已中断，请重新生成。",
+                        jobId: "job-img",
+                        content: "",
+                        storageKey: "",
+                        naturalWidth: 1,
+                        naturalHeight: 1,
+                        bytes: 0,
+                        mimeType: "image/png",
+                    },
+                    {
+                        id: "img-miss",
+                        status: "error",
+                        errorDetails: "页面刷新后生成已中断，请重新生成。",
+                        content: "",
+                        storageKey: "",
+                        naturalWidth: 1,
+                        naturalHeight: 1,
+                        bytes: 0,
+                        mimeType: "image/png",
+                    },
+                ],
+            },
+            "img-node",
+        );
+        const withRootJob = makeNode(
+            CanvasNodeType.Video,
+            {
+                status: "error",
+                errorDetails: "页面刷新后生成已中断，请重新生成。",
+                jobId: "job-video",
+            },
+            "video-node",
+        );
+        const withoutJob = makeNode(
+            CanvasNodeType.Audio,
+            {
+                status: "error",
+                errorDetails: "页面刷新后生成已中断，请重新生成。",
+            },
+            "audio-node",
+        );
+
+        expect(collectInterruptedResumeTasks([withImageJob, withRootJob, withoutJob])).toEqual([
+            { nodeId: "img-node", imageId: "img-ok" },
+            { nodeId: "video-node" },
+        ]);
     });
 });
 
