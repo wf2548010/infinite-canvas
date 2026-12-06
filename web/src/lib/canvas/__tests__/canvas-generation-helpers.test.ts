@@ -564,14 +564,67 @@ describe("resetInterruptedGeneration with jobId persistence", () => {
         expect(reset.metadata?.jobId).toBe("job-456");
         expect(reset.metadata?.images?.[0].jobId).toBe("job-456");
     });
+
+    it("inherits root jobId to interrupted texts and marks resumable", () => {
+        const node = makeNode(
+            CanvasNodeType.Text,
+            {
+                status: "loading",
+                jobId: "job-text-1",
+                texts: [
+                    { id: "t1", content: "", status: "loading" },
+                    { id: "t2", content: "ok", status: "success" },
+                ],
+            },
+            "text-interrupted",
+        );
+        const [reset] = resetInterruptedGeneration([node]);
+        expect(reset.metadata?.status).toBe("error");
+        expect(reset.metadata?.jobId).toBe("job-text-1");
+        expect(reset.metadata?.jobResumable).toBe(true);
+        expect(reset.metadata?.texts?.[0]).toMatchObject({
+            status: "error",
+            jobId: "job-text-1",
+            jobResumable: true,
+        });
+        expect(reset.metadata?.texts?.[1].status).toBe("success");
+        expect(reset.metadata?.texts?.[1].jobId).toBeUndefined();
+    });
+
+    it("marks interrupted images with inherited jobId as resumable", () => {
+        const node = makeNode(
+            CanvasNodeType.Image,
+            {
+                status: "loading",
+                jobId: "job-456",
+                images: [
+                    {
+                        id: "img-1",
+                        status: "loading",
+                        content: "",
+                        storageKey: "",
+                        naturalWidth: 100,
+                        naturalHeight: 100,
+                        bytes: 0,
+                        mimeType: "image/png",
+                    },
+                ],
+            },
+            "node-interrupted",
+        );
+        const [reset] = resetInterruptedGeneration([node]);
+        expect(reset.metadata?.jobResumable).toBe(true);
+        expect(reset.metadata?.images?.[0]).toMatchObject({ jobId: "job-456", jobResumable: true });
+    });
 });
 
 describe("isResumableGenerationJob", () => {
-    it("resumes only a kept job that timed out or was marked resumable", () => {
+    it("resumes whenever a jobId is present", () => {
         expect(isResumableGenerationJob({ jobId: "job-1", isTimeout: true })).toBe(true);
         expect(isResumableGenerationJob({ jobId: "job-1", jobResumable: true })).toBe(true);
-        expect(isResumableGenerationJob({ jobId: "job-1" })).toBe(false);
+        expect(isResumableGenerationJob({ jobId: "job-1" })).toBe(true);
         expect(isResumableGenerationJob({ isTimeout: true })).toBe(false);
+        expect(isResumableGenerationJob(null)).toBe(false);
     });
 });
 

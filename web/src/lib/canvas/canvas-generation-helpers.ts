@@ -102,7 +102,7 @@ export async function loadGenerationContext(args: {
 }
 
 export function isResumableGenerationJob(record?: { jobId?: string; isTimeout?: boolean; jobResumable?: boolean } | null): boolean {
-    return Boolean(record?.jobId && (record.isTimeout || record.jobResumable));
+    return Boolean(record?.jobId);
 }
 
 export async function resolveMetadataReferences(metadata: CanvasNodeMetadata) {
@@ -383,25 +383,32 @@ export function resetInterruptedGeneration(nodes: CanvasNodeData[]) {
         const isInterrupted = node.metadata?.status === "loading" || isInterruptedGenerationError(node.metadata?.errorDetails) || hasInterruptedImages || hasInterruptedTexts;
         if (isInterrupted) {
             const rootJobId = node.metadata?.jobId;
+            const markJob = (jobId?: string) => (jobId ? { jobId, jobResumable: true as const } : {});
             return {
                 ...node,
                 metadata: {
                     ...node.metadata,
                     status: "error" as const,
                     errorDetails: i18n.t("canvas.generation.interrupted"),
+                    ...markJob(rootJobId),
                     images: node.metadata.images?.map((image) =>
                         image.status === "loading" || isInterruptedGenerationError(image.errorDetails)
                             ? {
                                   ...image,
                                   status: "error" as const,
                                   errorDetails: i18n.t("canvas.generation.interrupted"),
-                                  ...(image.jobId || rootJobId ? { jobId: image.jobId || rootJobId } : {}),
+                                  ...markJob(image.jobId || rootJobId),
                               }
                             : image,
                     ),
                     texts: node.metadata.texts?.map((text) =>
                         text.status === "loading" || isInterruptedGenerationError(text.errorDetails)
-                            ? { ...text, status: "error" as const, errorDetails: i18n.t("canvas.generation.interrupted") }
+                            ? {
+                                  ...text,
+                                  status: "error" as const,
+                                  errorDetails: i18n.t("canvas.generation.interrupted"),
+                                  ...markJob(text.jobId || rootJobId),
+                              }
                             : text,
                     ),
                 },
