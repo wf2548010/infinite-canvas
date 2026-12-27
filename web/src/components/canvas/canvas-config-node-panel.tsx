@@ -125,7 +125,14 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         if (mode === "video") {
                             const nextVideoMode = workflow?.category === "frameVideo" ? "frame" : workflow?.category === "omniVideo" ? "omni" : (node.metadata?.videoMode || config.videoMode);
                             patch.videoMode = nextVideoMode;
-                            patch.modelId = nextVideoMode === "frame" ? "frame-video-minimax-h3-fp8-4step-pdmd" : "omni-video-minimax-h3-fp8-4step-pdmd";
+                            const bareId = workflowId.startsWith(`${channelId}-`)
+                                ? workflowId.slice(channelId.length + 1)
+                                : workflowId;
+                            patch.modelId = bareId.includes("tela")
+                                ? bareId
+                                : nextVideoMode === "frame"
+                                  ? "frame-video-minimax-h3-fp8-4step-pdmd"
+                                  : "omni-video-minimax-h3-fp8-4step-pdmd";
                         }
                         onConfigChange(node.id, patch);
                     }}
@@ -137,6 +144,9 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                         size={node.metadata?.size || config.size}
                         duration={node.metadata?.seconds || config.videoSeconds}
                         videoMode={(node.metadata?.videoMode as "omni" | "frame") || (config.videoMode as "omni" | "frame")}
+                        remake={node.metadata?.remake}
+                        refmod={node.metadata?.refmod}
+                        pins={node.metadata?.pins}
                         onParamChange={(patch) => {
                             onConfigChange(node.id, patch);
                         }}

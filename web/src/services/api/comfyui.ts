@@ -14,6 +14,7 @@ import {
 } from "./comfyui-default-workflows";
 import { resolveBindingInputSlot } from "./comfyui-slot-probe";
 import { lockVideoSizePreset } from "@/components/video-settings-panel";
+import { telaFramesFromSeconds } from "@/services/api/models/video-tela";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
 
@@ -22,6 +23,7 @@ import {
     dispatchComfyuiModelWorkflow,
     getModelProfile,
     validateModelExecution,
+    capQwenImage21ReferenceResolution,
     IMAGE_RESOLUTION_PRESETS,
     type ImageResolutionTier,
     type ImageAspectRatio,
@@ -314,9 +316,9 @@ export function validateComfyuiWorkflow(
     return { ok: true, slots: Array.from(presentTitles) };
 }
 
-/** Generate a random safe integer seed for ComfyUI nodes (15-digit safe integer). */
+/** Generate a random uint32 seed for ComfyUI nodes (compatible with Tela and most samplers). */
 export function generateRandomSeed(): number {
-    return Math.floor(Math.random() * 1_000_000_000_000_000);
+    return Math.floor(Math.random() * 0x1_0000_0000);
 }
 
 type BindingNodeRecord = { class_type?: string; inputs?: Record<string, unknown>; _meta?: { title?: unknown } };
@@ -512,6 +514,15 @@ export function applyBindings(workflow: ComfyuiWorkflowJson, params: ComfyuiBind
             } else {
                 record.inputs.switch = (params.refImages?.length || 0) === 0;
             }
+        }
+    }
+
+    const hasReferenceImages = (params.refImages?.length || 0) > 0;
+    for (const node of Object.values(cloned)) {
+        if (typeof node !== "object" || node === null) continue;
+        const record = node as NodeRecord;
+        if (record.class_type === "TextEncodeQwenImage21") {
+            capQwenImage21ReferenceResolution(record.inputs, hasReferenceImages);
         }
     }
 
@@ -913,10 +924,32 @@ function workflowHasYoloPaths(workflow: ComfyuiWorkflowJson): boolean {
  * Submit a bound workflow to ComfyUI's /prompt endpoint; returns prompt_id as jobId.
  * 适配检测器路径；仅在 HTTP 400 明确拒绝任务且提供等价路径选项时修正后重试一次。
  */
+/** Clamp Tela node seeds to uint32 so ComfyUI validation matches tela serve. */
+function clampTelaSeeds(workflow: ComfyuiWorkflowJson): ComfyuiWorkflowJson {
+    let changed = false;
+    const next = structuredClone(workflow);
+    for (const node of Object.values(next)) {
+        if (!node || typeof node !== "object") continue;
+        const record = node as { class_type?: string; inputs?: Record<string, unknown> };
+        if (!record.class_type?.startsWith("Tela") || !record.inputs) continue;
+        const seed = record.inputs.seed;
+        if (typeof seed === "number" && Number.isFinite(seed)) {
+            const clamped = seed < 0 ? -1 : (Math.trunc(seed) >>> 0);
+            if (clamped !== seed) {
+                record.inputs.seed = clamped;
+                changed = true;
+            }
+        }
+    }
+    return changed ? next : workflow;
+}
+
 export async function submitJob(workflow: ComfyuiWorkflowJson, baseUrl: string, token?: string): Promise<string> {
     if (!workflow || typeof workflow !== "object" || Object.keys(workflow).length === 0) {
         throw new ComfyuiNoWorkflowError("工作流拓扑为空，请检查当前渠道工作流配置或重新选择有效的工作流");
     }
+
+    workflow = clampTelaSeeds(workflow);
 
     // 1. 若工作流包含 segm/bbox 路径，探测主机操作系统并自适应转换路径
     if (!workflowHasYoloPaths(workflow)) {
@@ -2006,7 +2039,7 @@ export async function requestComfyuiImage(req: ComfyuiImageRequest): Promise<Com
                       assetIds: refImages,
                   })
                 : applyBindings(workflow.json, { prompt: req.prompt, width: size.width, height: size.height, seed, refImages });
-            jobId = await submitJob(boundWorkflow, baseUrl, token);
+            jobId = await submitJob(clampTelaSeeds(boundWorkflow), baseUrl, token);
             req.onProgress?.("submitted", { jobId });
         }
 
@@ -2826,6 +2859,16 @@ export function applyVideoBindings(
             boundPrompt = true;
         }
 
+        // TelaVideoRender keeps size/frames on the prompt node (fallback when profile dispatch is skipped).
+        if (record.class_type === "TelaVideoRender") {
+            if (params.width && params.height && "size" in record.inputs) {
+                record.inputs.size = `${params.width}x${params.height}`;
+            }
+            if (params.duration !== undefined && "frames" in record.inputs) {
+                record.inputs.frames = telaFramesFromSeconds(Number(params.duration));
+            }
+        }
+
         if (title === "width" && params.width !== undefined) {
             if ("Number" in record.inputs) record.inputs.Number = String(params.width);
             else if ("value" in record.inputs) record.inputs.value = params.width;
@@ -3091,6 +3134,9 @@ export interface ComfyuiVideoRequest {
     channelId?: string;
     workflowId?: string;
     seed?: number;
+    remake?: string;
+    refmod?: string;
+    pins?: string;
     signal?: AbortSignal;
     jobId?: string;
     onProgress?: (status: string, detail?: { jobId?: string }) => void;
@@ -3122,8 +3168,10 @@ function resolveVideoRequestChannel(req: ComfyuiVideoRequest, rawModel: string):
 }
 
 export async function submitComfyuiVideoJob(req: ComfyuiVideoRequest): Promise<{ jobId: string; baseUrl: string; token?: string }> {
-    if (/@\[node:[^\]]+\]/.test(req.prompt || "")) {
-        throw new ComfyuiError("提示词里还有未展开的节点引用，生成已停止。请确认引用的文本节点有内容后再试。");
+    const unresolvedRefs = Array.from((req.prompt || "").matchAll(/@\[node:([^\]]+)\]/g), (match) => match[1]);
+    if (unresolvedRefs.length) {
+        const samples = [...new Set(unresolvedRefs)].slice(0, 3).join("、");
+        throw new ComfyuiError(`提示词里还有 ${unresolvedRefs.length} 处未展开的节点引用（${samples}${unresolvedRefs.length > 3 ? " 等" : ""}），生成已停止。请重新连线这些引用节点，或在提示词里删掉 @[node:...] 占位符后再试。`);
     }
     const rawModel = req.model || req.config.videoModel || req.config.model;
     const channel = resolveVideoRequestChannel(req, rawModel);
@@ -3137,7 +3185,7 @@ export async function submitComfyuiVideoJob(req: ComfyuiVideoRequest): Promise<{
         : Array.isArray(channel.workflows)
           ? getDefaultWorkflow(channel, initialVideoMode === "frame" ? "frameVideo" : "omniVideo")
           : undefined;
-    if (workflowId && targetWorkflowItem?.id !== workflowId) {
+    if (workflowId && !targetWorkflowItem) {
         throw addComfyuiChannelContext(new ComfyuiApiError(`所选工作流「${workflowId}」不存在，请重新选择工作流后执行`), channel.name);
     }
     const isVideoTool = targetWorkflowItem?.category === "faceRefine" || targetWorkflowItem?.category === "depthVideo";
@@ -3287,6 +3335,9 @@ export async function submitComfyuiVideoJob(req: ComfyuiVideoRequest): Promise<{
                   assetIds,
                   videoAssetIds,
                   audioAssetIds,
+                  remake: req.remake,
+                  refmod: req.refmod,
+                  pins: req.pins,
               })
             : applyVideoBindings(videoWorkflow.json, {
                   prompt: req.prompt,

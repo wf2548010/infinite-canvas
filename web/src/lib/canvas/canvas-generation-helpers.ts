@@ -1,7 +1,7 @@
 import { defaultConfig, findWorkflow, resolveModelForCapability, type AiConfig } from "@/stores/use-config-store";
 import i18n from "@/i18n";
 import { TaskExecutionError } from "@/services/api/task";
-import { imageToDataUrl, resolveImageUrl, uploadImage } from "@/services/image-storage";
+import { imageToDataUrl, isEphemeralObjectUrl, resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { imageMetadata, referenceUrl } from "@/lib/canvas/canvas-node-factory";
 import type { NodeGenerationContext as NodeGenerationInputContext, NodeGenerationInput } from "@/components/canvas/canvas-node-generation";
@@ -15,7 +15,7 @@ export function getVideoToolCategory(config: AiConfig, node?: CanvasNodeData) {
     const workflowId = node?.metadata?.workflowId || config.workflowId;
     if (!workflowId) return undefined;
     const workflow = findWorkflow(config, node?.metadata?.channelId || config.channelId, workflowId);
-    return workflow?.id === workflowId && (workflow.category === "faceRefine" || workflow.category === "depthVideo") ? workflow.category : undefined;
+    return workflow && (workflow.category === "faceRefine" || workflow.category === "depthVideo") ? workflow.category : undefined;
 }
 
 export function snapshotVideoToolInputs(source: CanvasNodeData, images: ReferenceImage[] = []): CanvasGenerationReferenceSnapshot[] {
@@ -98,6 +98,10 @@ export async function loadGenerationContext(args: {
         effectivePrompt: args.prompt === source.prompt ? source.effectivePrompt : args.prompt,
     });
     if (!saved) throw new Error(i18n.t("canvas.projectPage.generationSnapshotMissing"));
+    // 保存的生成快照偶尔会残留未展开的 @[node:...] 引用（例如复制节点时把草稿写进了 effectivePrompt）。
+    // 直接复用会让每次「再次生成 / 重试」都在提交前被同一条校验拦下，形成反复报错的死循环；
+    // 这里回退到实时上下文重新展开一次，让重试能自愈。
+    if (/@\[node:[^\]]+\]/.test(saved.prompt || "")) return args.live();
     return saved;
 }
 
@@ -117,13 +121,40 @@ export async function resolveMetadataReferences(metadata: CanvasNodeMetadata) {
     return references.every(Boolean) ? (references as ReferenceImage[]) : null;
 }
 
+/** Drop session-only blob: URLs before persisting so reload always rehydrates from storageKey. */
+export function stripEphemeralMediaUrlsFromNodes(nodes: CanvasNodeData[]): CanvasNodeData[] {
+    return nodes.map((node) => {
+        if (!node.metadata) return node;
+        const metadata = { ...node.metadata };
+        if (isEphemeralObjectUrl(metadata.content)) metadata.content = "";
+        if (metadata.images?.length) {
+            metadata.images = metadata.images.map((image) => (isEphemeralObjectUrl(image.content) ? { ...image, content: "" } : image));
+        }
+        if (metadata.generationReferences?.length) {
+            metadata.generationReferences = metadata.generationReferences.map((reference) => (isEphemeralObjectUrl(reference.url) ? { ...reference, url: undefined } : reference));
+        }
+        if (metadata.director) {
+            const refreshShot = <T extends { videoUrl?: string }>(shot: T): T => (isEphemeralObjectUrl(shot.videoUrl) ? { ...shot, videoUrl: "" } : shot);
+            metadata.director = {
+                ...metadata.director,
+                r2v: (metadata.director.r2v || []).map(refreshShot),
+                fl2v: (metadata.director.fl2v || []).map(refreshShot),
+            };
+        }
+        return { ...node, metadata };
+    });
+}
+
 export async function hydrateCanvasImages(nodes: CanvasNodeData[]) {
     return Promise.all(
         nodes.map(async (node) => {
             const content = node.metadata?.content;
+            const ephemeral = isEphemeralObjectUrl(content);
             if (node.type === CanvasNodeType.Director && node.metadata?.director) {
                 const refreshShot = async <T extends { videoStorageKey?: string; videoUrl?: string }>(shot: T) => (
-                    shot.videoStorageKey ? { ...shot, videoUrl: await resolveMediaUrl(shot.videoStorageKey, shot.videoUrl || "") } : shot
+                    shot.videoStorageKey
+                        ? { ...shot, videoUrl: await resolveMediaUrl(shot.videoStorageKey, shot.videoUrl || "", { cacheMiss: isEphemeralObjectUrl(shot.videoUrl) }) }
+                        : shot
                 );
                 const director = node.metadata.director;
                 const [r2v, fl2v] = await Promise.all([
@@ -132,19 +163,33 @@ export async function hydrateCanvasImages(nodes: CanvasNodeData[]) {
                 ]);
                 return { ...node, metadata: { ...node.metadata, director: { ...director, r2v, fl2v } } };
             }
-            if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveMediaUrl(node.metadata.storageKey, content) } };
-            if (node.type !== CanvasNodeType.Image || !content) return node;
-            const images = await Promise.all((node.metadata?.images || []).map(async (image) => (image.content ? { ...image, content: await resolveImageUrl(image.storageKey, image.content) } : image)));
-            if (node.metadata?.storageKey) return { ...node, metadata: { ...node.metadata, content: await resolveImageUrl(node.metadata.storageKey, content), images } };
-            if (!content.startsWith("data:image/")) return node;
-            return { ...node, metadata: { ...node.metadata, ...imageMetadata(await uploadImage(content)) } };
+            if ((node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio) && node.metadata?.storageKey) {
+                return { ...node, metadata: { ...node.metadata, content: await resolveMediaUrl(node.metadata.storageKey, content, { cacheMiss: ephemeral }) } };
+            }
+            if (node.type !== CanvasNodeType.Image) return node;
+            const hasImageSource = Boolean(content || node.metadata?.storageKey || node.metadata?.images?.some((image) => image.content || image.storageKey));
+            if (!hasImageSource) return node;
+            const images = await Promise.all(
+                (node.metadata?.images || []).map(async (image) =>
+                    image.storageKey || image.content
+                        ? { ...image, content: await resolveImageUrl(image.storageKey, image.content, { cacheMiss: isEphemeralObjectUrl(image.content) }) }
+                        : image,
+                ),
+            );
+            if (node.metadata?.storageKey || content) {
+                const resolvedContent = await resolveImageUrl(node.metadata?.storageKey, content, { cacheMiss: ephemeral });
+                return { ...node, metadata: { ...node.metadata, content: resolvedContent, images } };
+            }
+            if (content?.startsWith("data:image/")) return { ...node, metadata: { ...node.metadata, ...imageMetadata(await uploadImage(content)), images } };
+            return { ...node, metadata: { ...node.metadata, images } };
         }),
     );
 }
 
 export async function hydrateAssistantImages(sessions: CanvasAssistantSession[]) {
     const hydrateItem = async <T extends { dataUrl?: string; storageKey?: string }>(item: T) => {
-        if (item.storageKey) return { ...item, dataUrl: await resolveImageUrl(item.storageKey, item.dataUrl) };
+        if (item.storageKey) return { ...item, dataUrl: await resolveImageUrl(item.storageKey, item.dataUrl, { cacheMiss: isEphemeralObjectUrl(item.dataUrl) }) };
+        if (isEphemeralObjectUrl(item.dataUrl)) return { ...item, dataUrl: "" };
         if (item.dataUrl?.startsWith("data:image/")) {
             const image = await uploadImage(item.dataUrl);
             return { ...item, dataUrl: image.url, storageKey: image.storageKey };
@@ -499,10 +544,11 @@ export function buildAnglePrompt(params: CanvasImageAngleParams) {
 /**
  * Generate a new random seed distinct from the previous seed.
  */
-export function generateNextSeed(previousSeed?: number, max = 9007199254740991): number {
-    let next = Math.floor(Math.random() * max);
+export function generateNextSeed(previousSeed?: number, max = 0xffff_ffff): number {
+    const span = Math.max(1, Math.floor(max));
+    let next = Math.floor(Math.random() * span);
     if (previousSeed !== undefined && next === previousSeed) {
-        next = (next + 1) % max;
+        next = (next + 1) % span;
     }
     return next;
 }

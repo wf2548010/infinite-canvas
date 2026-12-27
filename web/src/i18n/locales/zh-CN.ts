@@ -937,7 +937,8 @@ export default {
             "fullscreen": "全屏编辑",
             "exitFullscreen": "退出全屏",
             "done": "完成",
-            "charCount": "{{count}} 字符"
+            "charCount": "{{count}} 字符",
+            "submitShortcut": "回车换行 · Ctrl/⌘+Enter 生成"
         },
         "references": {
             "title": "参考内容",

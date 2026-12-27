@@ -52,7 +52,7 @@ import { AssetPickerModal, type InsertAssetPayload } from "@/components/canvas/a
 import { CanvasSidePanel } from "@/components/canvas/canvas-side-panel";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { useAgentStore } from "@/stores/use-agent-store";
-import { useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
+import { flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCollabStore } from "@/stores/use-collab-store";
 import { useCanvasCollab } from "@/pages/canvas/hooks/use-canvas-collab";
 import { CanvasCollabCursors, CanvasCollabSelectionOutlines } from "@/components/canvas/canvas-collab-cursors";
@@ -90,6 +90,7 @@ import {
     getInputSummary,
     hydrateAssistantImages,
     hydrateCanvasImages,
+    stripEphemeralMediaUrlsFromNodes,
     countInterruptedTasks,
     hasInterruptedGeneration,
     imageExtension,
@@ -574,6 +575,7 @@ function InfiniteCanvasPage() {
 
     useEffect(() => {
         if (!hydrated) return;
+        void flushCanvasStorePersistence();
         setProjectLoaded(false);
         let project = openProject(projectId);
         if (!project) {
@@ -683,7 +685,14 @@ function InfiniteCanvasPage() {
         });
         if (plan.type !== "commit") return;
         lastCommittedNodesRef.current = nodes;
-        updateProject(projectId, { nodes, connections, chatSessions, activeChatId, backgroundMode, showImageInfo });
+        updateProject(projectId, {
+            nodes: stripEphemeralMediaUrlsFromNodes(nodes),
+            connections,
+            chatSessions,
+            activeChatId,
+            backgroundMode,
+            showImageInfo,
+        });
         if (plan.collab === "position-patch") broadcastNodesPatch(nodes, connections, { uploadAssets: false });
         else if (plan.collab === "full") broadcastCanvasSync(nodes, connections, currentProject?.title);
     }, [activeChatId, activeRoomId, backgroundMode, broadcastCanvasSync, broadcastNodesPatch, chatSessions, collabRole, connections, currentProject?.title, nodes, projectId, projectLoaded, showImageInfo, updateProject]);
@@ -703,6 +712,12 @@ function InfiniteCanvasPage() {
             if (viewportSaveTimerRef.current) clearTimeout(viewportSaveTimerRef.current);
         };
     }, [projectId, projectLoaded, updateProject, viewport]);
+
+    useEffect(() => {
+        return () => {
+            void flushCanvasStorePersistence();
+        };
+    }, []);
 
     useLayoutEffect(() => {
         nodesRef.current = nodes;
@@ -3357,7 +3372,8 @@ function InfiniteCanvasPage() {
             }
 
             const previousSeed = sourceNode?.metadata?.seed ?? sourceNode?.metadata?.images?.[0]?.seed;
-            const nextSeed = generateNextSeed(previousSeed, mode === "video" ? 1_000_000_000 : 9007199254740991);
+            // Keep seeds within uint32 so Tela / many ComfyUI INT widgets accept them.
+            const nextSeed = generateNextSeed(previousSeed, 0xffff_ffff);
 
             // useBuiltinPanel.writeBackToSelf reuses built-in generation while writing the result back to the plugin node.
             // Image mode currently supports display-only nodes such as panoramas, with a useBuiltinPanel.promptPrefix.
@@ -3475,7 +3491,7 @@ function InfiniteCanvasPage() {
                             isTimeout: undefined,
                             errorDetails: undefined,
                             seed: nextSeed,
-                            images: imageIds.map((id, index) => ({ id, status: NODE_STATUS_LOADING, content: "", storageKey: "", naturalWidth: 0, naturalHeight: 0, bytes: 0, mimeType: "", seed: (nextSeed + index) % 9007199254740991 })),
+                            images: imageIds.map((id, index) => ({ id, status: NODE_STATUS_LOADING, content: "", storageKey: "", naturalWidth: 0, naturalHeight: 0, bytes: 0, mimeType: "", seed: (nextSeed + index) >>> 0 })),
                             primaryImageId: undefined,
                             content: undefined,
                             storageKey: undefined,
@@ -3543,7 +3559,7 @@ function InfiniteCanvasPage() {
                     let firstError = "";
                     await Promise.all(
                         imageIds.map(async (imageId, index) => {
-                            const slotSeed = (nextSeed + index) % 9007199254740991;
+                            const slotSeed = (nextSeed + index) >>> 0;
                             try {
                                 const handleBatchProgress = (status: string, detail?: { jobId?: string; queuePosition?: number; message?: string }) => {
                                     setNodes((prev) => updateNodeGenerationProgress(prev, rootId, status, detail, imageId));
@@ -3733,6 +3749,9 @@ function InfiniteCanvasPage() {
                                 referenceVideos: generationContext.referenceVideos,
                                 referenceAudios: generationContext.referenceAudios,
                                 seed: nextSeed,
+                                remake: sourceNode?.metadata?.remake,
+                                refmod: sourceNode?.metadata?.refmod,
+                                pins: sourceNode?.metadata?.pins,
                                 onProgress: (status, detail) => {
                                     if (status === "submitted" && detail?.jobId) {
                                         setNodes((prev) => prev.map((node) => (node.id === videoId ? { ...node, metadata: { ...node.metadata, jobId: detail.jobId } } : node)));
@@ -4315,6 +4334,9 @@ function InfiniteCanvasPage() {
                             lastFrame: videoTool ? undefined : context.referenceImages[1],
                             referenceVideos: context.referenceVideos,
                             referenceAudios: context.referenceAudios,
+                            remake: node.metadata?.remake,
+                            refmod: node.metadata?.refmod,
+                            pins: node.metadata?.pins,
                             jobId: resumeJobId,
                             onProgress: (status, detail) => setNodes((prev) => updateNodeGenerationProgress(prev, node.id, status, detail)),
                         }),

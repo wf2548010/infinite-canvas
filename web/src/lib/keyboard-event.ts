@@ -20,3 +20,8 @@ export function isImeComposing(event: KeyboardEventLike) {
 export function isPlainEnterKey(event: KeyboardEventLike) {
     return event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !isImeComposing(event);
 }
+
+/** Ctrl/Cmd+Enter — submit multiline prompt editors without stealing plain Enter newlines. */
+export function isModEnterKey(event: KeyboardEventLike) {
+    return event.key === "Enter" && (Boolean(event.ctrlKey) || Boolean(event.metaKey)) && !isImeComposing(event);
+}

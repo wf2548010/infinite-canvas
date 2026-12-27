@@ -53,12 +53,18 @@ export type VideoSettingsPanelProps = {
     size?: string;
     duration?: number | string;
     videoMode?: "omni" | "frame";
+    remake?: string;
+    refmod?: string;
+    pins?: string;
     onParamChange?: (patch: {
         modelId?: string;
         videoMode?: "omni" | "frame";
         size?: string;
         seconds?: string;
         duration?: number;
+        remake?: string;
+        refmod?: string;
+        pins?: string;
     }) => void;
     config?: AiConfig;
     onConfigChange?: (key: "vquality" | "size" | "videoSeconds" | "videoGenerateAudio" | "videoWatermark" | "videoMode", value: string) => void;
@@ -72,6 +78,9 @@ export function VideoSettingsPanel({
     size,
     duration,
     videoMode,
+    remake,
+    refmod,
+    pins,
     onParamChange,
     config,
     onConfigChange,
@@ -86,6 +95,8 @@ export function VideoSettingsPanel({
     const profile = getModelProfile(effectiveModelId) || videoMinimaxH3OmniProfile;
 
     const currentMode: "omni" | "frame" = videoMode || (profile.category === "frameVideo" ? "frame" : (config?.videoMode === "frame" ? "frame" : "omni"));
+    const isTela = profile.id.includes("tela");
+    const showTelaAdvanced = Boolean(profile.capabilityConfig.features?.remake?.supported);
 
     // 动态尺寸能力配置
     const sizeConfig = profile.capabilityConfig.size;
@@ -106,9 +117,11 @@ export function VideoSettingsPanel({
 
     const handleSelectMode = (nextMode: "omni" | "frame") => {
         const is20Step = profile.steps === 20;
-        const nextModelId = nextMode === "frame"
-            ? (is20Step ? "frame-video-minimax-h3-fp8" : "frame-video-minimax-h3-fp8-4step-pdmd")
-            : (is20Step ? "omni-video-minimax-h3-fp8" : "omni-video-minimax-h3-fp8-4step-pdmd");
+        const nextModelId = isTela
+            ? (nextMode === "frame" ? "frame-video-tela" : "omni-video-tela")
+            : nextMode === "frame"
+              ? (is20Step ? "frame-video-minimax-h3-fp8" : "frame-video-minimax-h3-fp8-4step-pdmd")
+              : (is20Step ? "omni-video-minimax-h3-fp8" : "omni-video-minimax-h3-fp8-4step-pdmd");
         onParamChange?.({
             modelId: nextModelId,
             videoMode: nextMode,
@@ -277,6 +290,50 @@ export function VideoSettingsPanel({
                         />
                     </div>
                 </SettingGroup>
+
+                {showTelaAdvanced ? (
+                    <SettingGroup title="Tela 高级 (Remake / RefMod / Pins)" color={theme.node.muted}>
+                        <div className="space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                                <button
+                                    type="button"
+                                    className="flex h-9 cursor-pointer items-center justify-center rounded-xl border text-xs font-medium"
+                                    style={{
+                                        borderColor: (remake || "off") === "on" ? theme.node.text : theme.node.stroke,
+                                        background: (remake || "off") === "on" ? (theme.mode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.05)") : "transparent",
+                                        color: theme.node.text,
+                                    }}
+                                    onMouseDown={(event) => event.stopPropagation()}
+                                    onClick={() => onParamChange?.({ remake: (remake || "off") === "on" ? "off" : "on" })}
+                                >
+                                    Remake {(remake || "off") === "on" ? "On" : "Off"}
+                                </button>
+                            </div>
+                            <label className="block text-[11px] opacity-70">
+                                RefMod
+                                <input
+                                    className="mt-1 w-full rounded-lg border bg-transparent px-2 py-1.5 text-xs outline-none"
+                                    style={{ borderColor: theme.node.stroke, color: theme.node.text }}
+                                    value={refmod || ""}
+                                    placeholder="name:strength:copies"
+                                    onMouseDown={(event) => event.stopPropagation()}
+                                    onChange={(event) => onParamChange?.({ refmod: event.target.value })}
+                                />
+                            </label>
+                            <label className="block text-[11px] opacity-70">
+                                Pins
+                                <input
+                                    className="mt-1 w-full rounded-lg border bg-transparent px-2 py-1.5 text-xs outline-none"
+                                    style={{ borderColor: theme.node.stroke, color: theme.node.text }}
+                                    value={pins || ""}
+                                    placeholder='"" or f0,none,...'
+                                    onMouseDown={(event) => event.stopPropagation()}
+                                    onChange={(event) => onParamChange?.({ pins: event.target.value })}
+                                />
+                            </label>
+                        </div>
+                    </SettingGroup>
+                ) : null}
             </div>
         </ImageSettingsTheme>
     );

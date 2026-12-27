@@ -1,0 +1,95 @@
+{
+  "1": {
+    "inputs": {
+      "image": "first.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "first_frame"
+    }
+  },
+  "2": {
+    "inputs": {
+      "image": "last.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "last_frame"
+    }
+  },
+  "3": {
+    "inputs": {
+      "server_url": "http://127.0.0.1:8765",
+      "prompt": "Interpolate smoothly from the first frame to the last frame.",
+      "size": "736x1280",
+      "frames": 73,
+      "seed": 42,
+      "audio": "generate",
+      "model": "",
+      "quant": "",
+      "steps": 0,
+      "cfg": 0.0,
+      "poll_interval_s": 0.5,
+      "output_path": "/tmp/tela_frame.mp4",
+      "first_frame": [
+        "1",
+        0
+      ],
+      "last_frame": [
+        "2",
+        0
+      ],
+      "remake": "off",
+      "refmod": "",
+      "pins": ""
+    },
+    "class_type": "TelaVideoRender",
+    "_meta": {
+      "title": "prompt"
+    }
+  },
+  "4": {
+    "inputs": {
+      "video": [
+        "3",
+        0
+      ],
+      "force_rate": 0,
+      "custom_width": 0,
+      "custom_height": 0,
+      "frame_load_cap": 0,
+      "skip_first_frames": 0,
+      "select_every_nth": 1
+    },
+    "class_type": "VHS_LoadVideoPath",
+    "_meta": {
+      "title": "Load Tela Video Path"
+    }
+  },
+  "5": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "tela/frame",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 16,
+      "save_metadata": true,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "4",
+        0
+      ],
+      "audio": [
+        "4",
+        2
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "output_video"
+    }
+  }
+}

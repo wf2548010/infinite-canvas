@@ -21,12 +21,18 @@ export type CanvasVideoSettingsPopoverProps = {
     size?: string;
     duration?: number | string;
     videoMode?: "omni" | "frame";
+    remake?: string;
+    refmod?: string;
+    pins?: string;
     onParamChange?: (patch: {
         modelId?: string;
         videoMode?: "omni" | "frame";
         size?: string;
         seconds?: string;
         duration?: number;
+        remake?: string;
+        refmod?: string;
+        pins?: string;
     }) => void;
     config?: AiConfig;
     onConfigChange?: (key: keyof AiConfig, value: string) => void;
@@ -40,6 +46,9 @@ export function CanvasVideoSettingsPopover({
     size,
     duration,
     videoMode,
+    remake,
+    refmod,
+    pins,
     onParamChange,
     config,
     onConfigChange,
@@ -109,6 +118,9 @@ export function CanvasVideoSettingsPopover({
             size={currentSize}
             duration={currentDuration}
             videoMode={currentMode}
+            remake={remake}
+            refmod={refmod}
+            pins={pins}
             onParamChange={onParamChange}
             config={config}
             onConfigChange={onConfigChange}
@@ -138,6 +150,9 @@ function VideoSettingsPortal({
     size,
     duration,
     videoMode,
+    remake,
+    refmod,
+    pins,
     onParamChange,
     config,
     onConfigChange,
@@ -150,6 +165,9 @@ function VideoSettingsPortal({
     size?: string;
     duration?: number | string;
     videoMode?: "omni" | "frame";
+    remake?: string;
+    refmod?: string;
+    pins?: string;
     onParamChange?: CanvasVideoSettingsPopoverProps["onParamChange"];
     config?: AiConfig;
     onConfigChange?: (key: keyof AiConfig, value: string) => void;
@@ -195,6 +213,9 @@ function VideoSettingsPortal({
                 size={size}
                 duration={duration}
                 videoMode={videoMode}
+                remake={remake}
+                refmod={refmod}
+                pins={pins}
                 onParamChange={onParamChange}
                 config={config}
                 onConfigChange={onConfigChange as any}

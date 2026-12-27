@@ -16,6 +16,9 @@ export type VideoRequestOptions = {
     channelId?: string;
     workflowId?: string;
     seed?: number;
+    remake?: string;
+    refmod?: string;
+    pins?: string;
     jobId?: string;
     onProgress?: (status: string, detail?: { jobId?: string }) => void;
 };
@@ -39,6 +42,9 @@ export async function requestVideoGeneration(config: AiConfig, prompt: string, r
         channelId: options?.channelId || config.channelId,
         workflowId: options?.workflowId || config.workflowId,
         seed: options?.seed,
+        remake: options?.remake,
+        refmod: options?.refmod,
+        pins: options?.pins,
         signal: options?.signal,
         jobId: options?.jobId,
         onProgress: options?.onProgress,
@@ -58,6 +64,9 @@ export async function createVideoGenerationTask(config: AiConfig, prompt: string
         channelId: options?.channelId || config.channelId,
         workflowId: options?.workflowId || config.workflowId,
         seed: options?.seed,
+        remake: options?.remake,
+        refmod: options?.refmod,
+        pins: options?.pins,
         signal: options?.signal,
     });
     return { id: jobId, provider: "comfyui", model: rawModel || "ComfyUI Video" };

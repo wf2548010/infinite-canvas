@@ -1,5 +1,6 @@
 import localforage from "localforage";
 import { nanoid } from "nanoid";
+import { durableMediaFallback, type ResolveMediaUrlOptions } from "@/services/image-storage";
 
 export type UploadedFile = { url: string; storageKey: string; bytes: number; mimeType: string; width?: number; height?: number; durationMs?: number };
 
@@ -16,12 +17,14 @@ export async function uploadMediaFile(input: string | Blob, prefix = "file"): Pr
     return { url, storageKey, bytes: blob.size, mimeType: blob.type || "application/octet-stream", ...meta };
 }
 
-export async function resolveMediaUrl(storageKey?: string, fallback = "") {
-    if (!storageKey) return fallback;
+export async function resolveMediaUrl(storageKey?: string, fallback = "", options?: ResolveMediaUrlOptions) {
+    const safeFallback = durableMediaFallback(fallback);
+    if (!storageKey) return safeFallback;
     const cached = objectUrls.get(storageKey);
-    if (cached) return cached;
+    if (cached && !(options?.cacheMiss && (cached === fallback || fallback.startsWith("blob:")))) return cached;
+    if (cached && options?.cacheMiss && cached === fallback) objectUrls.delete(storageKey);
     const blob = await store.getItem<Blob>(storageKey);
-    if (!blob) return fallback;
+    if (!blob) return safeFallback;
     const url = URL.createObjectURL(blob);
     objectUrls.set(storageKey, url);
     return url;
@@ -33,6 +36,8 @@ export async function getMediaBlob(storageKey: string) {
 
 export async function setMediaBlob(storageKey: string, blob: Blob) {
     await store.setItem(storageKey, blob);
+    const previous = objectUrls.get(storageKey);
+    if (previous) URL.revokeObjectURL(previous);
     const url = URL.createObjectURL(blob);
     objectUrls.set(storageKey, url);
     return url;

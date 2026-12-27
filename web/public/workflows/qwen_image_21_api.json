@@ -275,7 +275,7 @@
         0
       ],
       "negative_prompt": "",
-      "resolution": 0,
+      "resolution": 768,
       "clip": [
         "480:453",
         0

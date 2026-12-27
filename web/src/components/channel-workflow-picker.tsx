@@ -53,7 +53,13 @@ export function ChannelWorkflowPicker({
     const activeWorkflow = useMemo(() => {
         if (!workflows.length) return null;
         if (workflowId) {
-            const found = workflows.find((w) => w.id === workflowId);
+            const needle = workflowId.trim();
+            const found = workflows.find((w) =>
+                w.id === needle
+                || w.name === needle
+                || w.id.endsWith(`-${needle}`)
+                || needle.endsWith(w.id),
+            );
             if (found) return found;
         }
         if (preferredCategory) {

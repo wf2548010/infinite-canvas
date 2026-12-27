@@ -449,6 +449,7 @@ describe("dispatchComfyuiModelWorkflow (Cascade Pruning & Parameter Injection)",
             "13": { inputs: { image: "old3.png" }, class_type: "LoadImage", _meta: { title: "ref_image_03" } },
             "20": {
                 inputs: {
+                    resolution: 0,
                     "images.image_1": ["11", 0],
                     "images.image_2": ["12", 0],
                     "images.image_3": ["13", 0],
@@ -478,6 +479,7 @@ describe("dispatchComfyuiModelWorkflow (Cascade Pruning & Parameter Injection)",
         expect((dispatched["20"] as any).inputs["images.image_2"]).toBeUndefined();
         expect((dispatched["20"] as any).inputs["images.image_3"]).toBeUndefined();
         expect((dispatched["31"] as any).inputs.switch).toBe(false);
+        expect((dispatched["20"] as any).inputs.resolution).toBe(768);
 
         // 当无参考图时，自动回退纯文生图 (switch = true 走 EmptyLatentImage)
         const t2iDispatched = dispatchComfyuiModelWorkflow(imageQwen21Profile, rawWorkflow, {

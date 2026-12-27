@@ -16,12 +16,21 @@ import {
     videoMinimaxH3FrameProfile,
 } from "./video-minimax-h3-frame";
 import {
+    TELA_VIDEO_WORKFLOW_MODELS,
+    telaFramesFromSeconds,
+    videoTelaFrameProfile,
+    videoTelaOmniI2vProfile,
+    videoTelaOmniProfile,
+    videoTelaOmniT2vProfile,
+} from "./video-tela";
+import {
     imageQwen21Profile,
     imageZTurboProfile,
     imageFlux2DevProfile,
     imageQwenInpaintProfile,
     IMAGE_WORKFLOW_MODELS,
     IMAGE_STANDARD_ASPECT_RATIOS,
+    capQwenImage21ReferenceResolution,
 } from "./image-models";
 import {
     textQwen35Profile,
@@ -38,6 +47,7 @@ import {
 export * from "./types";
 export * from "./video-minimax-h3-omni";
 export * from "./video-minimax-h3-frame";
+export * from "./video-tela";
 export * from "./image-models";
 export * from "./text-models";
 export * from "./audio-models";
@@ -51,6 +61,14 @@ export const BUILTIN_VIDEO_WORKFLOW_MODELS: WorkflowModelProfile[] = [
     videoMinimaxH3OmniFp8Profile,
     videoMinimaxH3FrameFp8PdmdProfile,
     videoMinimaxH3FrameFp8Profile,
+];
+
+/**
+ * 视频模型选择器展示清单：MiniMax H3 FP8 + Tela
+ */
+export const VIDEO_MODEL_PICKER_MODELS: WorkflowModelProfile[] = [
+    ...BUILTIN_VIDEO_WORKFLOW_MODELS,
+    ...TELA_VIDEO_WORKFLOW_MODELS,
 ];
 
 /**
@@ -73,6 +91,7 @@ export const BUILTIN_AUDIO_WORKFLOW_MODELS_LIST: WorkflowModelProfile[] = BUILTI
  */
 export const BUILTIN_WORKFLOW_MODELS: WorkflowModelProfile[] = [
     ...BUILTIN_VIDEO_WORKFLOW_MODELS,
+    ...TELA_VIDEO_WORKFLOW_MODELS,
     ...BUILTIN_IMAGE_WORKFLOW_MODELS,
     ...BUILTIN_TEXT_WORKFLOW_MODELS,
     ...BUILTIN_AUDIO_WORKFLOW_MODELS,
@@ -87,13 +106,35 @@ export function getModelProfile(modelIdOrCategory?: string): WorkflowModelProfil
         ? modelIdOrCategory.slice(modelIdOrCategory.indexOf("::") + 2).trim()
         : modelIdOrCategory.trim();
 
-    // 1. 精确匹配 ID
-    const directMatch = BUILTIN_WORKFLOW_MODELS.find((m) => m.id === clean);
+    // 1. 精确匹配 ID（含 channel 前缀：local-omni-video-tela / builtin-frame-video-tela）
+    const directMatch = BUILTIN_WORKFLOW_MODELS.find(
+        (m) => clean === m.id || clean.endsWith(`-${m.id}`),
+    );
     if (directMatch) return directMatch;
 
-    // 2. 匹配历史别名
+    // 2. 匹配历史别名 / Tela 短名
     if (clean === "video_minimax_h3_omni") return videoMinimaxH3OmniFp8PdmdProfile;
     if (clean === "video_minimax_h3_frame") return videoMinimaxH3FrameFp8PdmdProfile;
+    if (
+        clean === "omni-video-tela"
+        || clean === "omni-video-tela-t2v"
+        || clean === "omni-video-tela-i2v"
+        || clean.endsWith("-omni-video-tela")
+        || clean.endsWith("-omni-video-tela-t2v")
+        || clean.endsWith("-omni-video-tela-i2v")
+        || clean === "tela-t2v"
+        || clean === "tela-i2v"
+        || clean === "tela"
+    ) {
+        return videoTelaOmniProfile;
+    }
+    if (
+        clean === "frame-video-tela"
+        || clean === "tela-frame"
+        || clean.endsWith("-frame-video-tela")
+    ) {
+        return videoTelaFrameProfile;
+    }
 
     // 3. 匹配分类名称或简短别名
     const lower = clean.toLowerCase();
@@ -263,6 +304,9 @@ export interface DispatchedWorkflowParams {
     firstFrameAssetId?: string;
     lastFrameAssetId?: string;
     maskAssetId?: string;
+    remake?: string;
+    refmod?: string;
+    pins?: string;
 }
 
 type NodeRecord = {
@@ -303,6 +347,28 @@ export function dispatchComfyuiModelWorkflow(
             if ("value" in node.inputs) node.inputs.value = params.prompt;
             else if ("text" in node.inputs) node.inputs.text = params.prompt;
             else if ("prompt" in node.inputs) node.inputs.prompt = params.prompt;
+        }
+
+        // TelaVideoRender packs prompt/size/frames/seed/advanced on the same titled node.
+        if (node.class_type === "TelaVideoRender") {
+            if (params.width && params.height && "size" in node.inputs) {
+                node.inputs.size = `${params.width}x${params.height}`;
+            }
+            if (params.duration !== undefined && "frames" in node.inputs) {
+                node.inputs.frames = telaFramesFromSeconds(params.duration);
+            }
+            if (params.seed !== undefined && "seed" in node.inputs) {
+                node.inputs.seed = params.seed;
+            }
+            if (params.remake !== undefined && "remake" in node.inputs) {
+                node.inputs.remake = params.remake === "on" || params.remake === "true" ? "on" : "off";
+            }
+            if (params.refmod !== undefined && "refmod" in node.inputs) {
+                node.inputs.refmod = params.refmod;
+            }
+            if (params.pins !== undefined && "pins" in node.inputs) {
+                node.inputs.pins = params.pins;
+            }
         }
 
         // 音频 caption 与 lyrics 插槽分流
@@ -506,6 +572,9 @@ export function dispatchComfyuiModelWorkflow(
                     node.inputs.switch = assignedImageCount > 0;
                 }
             }
+        }
+        if (node.class_type === "TextEncodeQwenImage21") {
+            capQwenImage21ReferenceResolution(node.inputs, assignedImageCount > 0);
         }
     }
 

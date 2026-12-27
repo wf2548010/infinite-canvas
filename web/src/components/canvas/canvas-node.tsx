@@ -7,6 +7,7 @@ import { formatBytes } from "@/lib/image-utils";
 import { emitCanvasEvent } from "@/lib/canvas/canvas-event-bus";
 import { activeShots, readDirectorProject } from "@/lib/canvas/director-desk";
 import { resolveMediaUrl } from "@/services/file-storage";
+import { resolveImageUrl } from "@/services/image-storage";
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { buildNodeContext } from "@/lib/canvas/plugin-node-context";
 import { useCollabStore } from "@/stores/use-collab-store";
@@ -157,9 +158,11 @@ export const CanvasNode = React.memo(function CanvasNode({
             onEditingTitleChange?.(data.id, false);
         };
     }, [data.id, isEditingTitle, onEditingTitleChange]);
-    const hasImageContent = data.type === CanvasNodeType.Image && Boolean(data.metadata?.content || data.metadata?.images?.some((img) => Boolean(img.content)));
-    const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
-    const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content);
+    const hasImageContent =
+        data.type === CanvasNodeType.Image &&
+        Boolean(data.metadata?.content || data.metadata?.storageKey || data.metadata?.images?.some((img) => Boolean(img.content || img.storageKey)));
+    const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content || data.metadata?.storageKey);
+    const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
     const isGroup = data.type === CanvasNodeType.Group;
     const batchCount = data.type === CanvasNodeType.Image ? data.metadata?.images?.length || 0 : data.type === CanvasNodeType.Text ? data.metadata?.texts?.length || 0 : 0;
     const isBatchRoot = batchCount > 1;
@@ -579,11 +582,29 @@ function useStoredMediaUrl(storageKey?: string, fallback?: string) {
     const [url, setUrl] = useState("");
     useEffect(() => {
         let alive = true;
+        const cacheMiss = Boolean(fallback?.startsWith("blob:"));
+        if (!storageKey && (!fallback || fallback.startsWith("blob:"))) {
+            setUrl("");
+            return () => { alive = false; };
+        }
         if (!storageKey) {
             setUrl(fallback || "");
             return () => { alive = false; };
         }
-        void resolveMediaUrl(storageKey, fallback || "").then((next) => { if (alive) setUrl(next); });
+        void resolveMediaUrl(storageKey, fallback || "", { cacheMiss }).then((next) => { if (alive) setUrl(next); });
+        return () => { alive = false; };
+    }, [fallback, storageKey]);
+    return url;
+}
+
+function useResolvedImageUrl(storageKey?: string, fallback?: string) {
+    const [url, setUrl] = useState("");
+    useEffect(() => {
+        let alive = true;
+        const cacheMiss = Boolean(fallback?.startsWith("blob:"));
+        void resolveImageUrl(storageKey, fallback || "", { cacheMiss }).then((next) => {
+            if (alive) setUrl(next);
+        });
         return () => { alive = false; };
     }, [fallback, storageKey]);
     return url;
@@ -824,7 +845,12 @@ function TextSlotStatus({ text }: { text: CanvasNodeText }) {
 }
 
 function ImageNodeContent(props: NodeContentRendererProps) {
-    if (!props.node.metadata?.content && !props.isBatchRoot) return <EmptyImageContent {...props} />;
+    const hasImageSource = Boolean(
+        props.node.metadata?.content ||
+            props.node.metadata?.storageKey ||
+            props.node.metadata?.images?.some((image) => image.content || image.storageKey),
+    );
+    if (!hasImageSource && !props.isBatchRoot) return <EmptyImageContent {...props} />;
 
     return (
         <ImageContent
@@ -855,7 +881,8 @@ function EmptyImageContent({ theme }: NodeContentRendererProps) {
 
 function VideoNodeContent({ node, theme, onViewMedia }: NodeContentRendererProps) {
     const { t } = useTranslation();
-    if (!node.metadata?.content) {
+    const src = useStoredMediaUrl(node.metadata?.storageKey, node.metadata?.content);
+    if (!src) {
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2" style={{ color: theme.node.placeholder }}>
                 <div className="flex size-12 items-center justify-center rounded-2xl">
@@ -865,12 +892,13 @@ function VideoNodeContent({ node, theme, onViewMedia }: NodeContentRendererProps
             </div>
         );
     }
-    return <CanvasVideoPlayer nodeId={node.id} src={node.metadata.content} onPreview={onViewMedia} />;
+    return <CanvasVideoPlayer nodeId={node.id} src={src} onPreview={onViewMedia} />;
 }
 
 function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
     const { t } = useTranslation();
-    if (!node.metadata?.content)
+    const src = useStoredMediaUrl(node.metadata?.storageKey, node.metadata?.content);
+    if (!src)
         return (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2" style={{ color: theme.node.placeholder }}>
                 <Music2 className="size-7 opacity-35" />
@@ -883,7 +911,7 @@ function AudioNodeContent({ node, theme }: NodeContentRendererProps) {
                 <Music2 className="size-4 shrink-0" />
                 <span className="truncate">{t("canvas.node.audio")}</span>
             </div> : null}
-            <audio src={node.metadata.content} controls className="w-full" data-canvas-no-zoom />
+            <audio src={src} controls className="w-full" data-canvas-no-zoom />
         </div>
     );
 }
@@ -914,9 +942,10 @@ function ImageContent({
     const images = node.metadata?.images || [];
     const batchCount = images.length;
     const isBatchRoot = batchCount > 1;
-    const primaryImage = images.find((image) => image.id === node.metadata?.primaryImageId && Boolean(image.content)) || images.find((image) => Boolean(image.content)) || images[0];
+    const hasSource = (image?: CanvasNodeImage) => Boolean(image && (image.content || image.storageKey));
+    const primaryImage = images.find((image) => image.id === node.metadata?.primaryImageId && hasSource(image)) || images.find((image) => hasSource(image)) || images[0];
     const primaryImageId = primaryImage?.id || node.metadata?.primaryImageId || images[0]?.id;
-    const primaryContent = primaryImage?.content || node.metadata?.content;
+    const primaryContent = useResolvedImageUrl(primaryImage?.storageKey || node.metadata?.storageKey, primaryImage?.content || node.metadata?.content);
 
     return (
         <BatchFrame batchCount={batchCount} batchExpanded={batchExpanded}>
@@ -962,6 +991,7 @@ function ImageContent({
 function ExpandedImageCard({ node, image, index, onView, onSetPrimary, onDuplicate, onDownload, onRetry, onDelete }: { node: CanvasNodeData; image: CanvasNodeImage; index: number; onView: () => void; onSetPrimary: () => void; onDuplicate: () => void; onDownload: () => void; onRetry: () => void; onDelete: () => void }) {
     const theme = canvasThemes[useThemeStore((state) => state.theme)];
     const { t } = useTranslation();
+    const imageUrl = useResolvedImageUrl(image.storageKey, image.content);
     const count = node.metadata?.images?.length || 0;
     const columns = Math.min(count, 4);
     const rows = Math.ceil(count / columns);
@@ -974,7 +1004,7 @@ function ExpandedImageCard({ node, image, index, onView, onSetPrimary, onDuplica
 
     return (
         <div
-            className={`group absolute z-20 overflow-hidden rounded-3xl ${image.content ? "" : "border shadow-[0_18px_50px_rgba(28,25,23,.18)]"}`}
+            className={`group absolute z-20 overflow-hidden rounded-3xl ${imageUrl ? "" : "border shadow-[0_18px_50px_rgba(28,25,23,.18)]"}`}
             style={
                 {
                     left: x,
@@ -992,13 +1022,13 @@ function ExpandedImageCard({ node, image, index, onView, onSetPrimary, onDuplica
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             onDoubleClick={(event) => {
-                if (!image.content || (event.target instanceof Element && event.target.closest("button"))) return;
+                if (!imageUrl || (event.target instanceof Element && event.target.closest("button"))) return;
                 event.stopPropagation();
                 onView();
             }}
         >
-            {image.content ? <img src={image.content} alt={node.title} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" /> : <ImageSlotStatus image={image} />}
-            {image.content ? (
+            {imageUrl ? <img src={imageUrl} alt={node.title} draggable={false} className="pointer-events-none h-full w-full select-none object-contain" /> : <ImageSlotStatus image={image} />}
+            {imageUrl ? (
                 <div className="absolute inset-x-2 top-2 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 pointer-events-none group-hover:pointer-events-auto">
                     <button type="button" className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-medium shadow-[0_6px_18px_rgba(15,23,42,.16)] backdrop-blur-md transition hover:scale-[1.02]" style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.toolbar.activeText }} title={t("common.download")} onClick={(event) => (event.stopPropagation(), onDownload())}>
                         <Download className="size-3 shrink-0" />

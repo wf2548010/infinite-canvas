@@ -8,7 +8,8 @@ import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import { cn } from "@/lib/utils";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { isImeComposing, isPlainEnterKey } from "@/lib/keyboard-event";
+import { isImeComposing, isModEnterKey } from "@/lib/keyboard-event";
+import { serializeContentEditablePrompt } from "@/lib/canvas/content-editable-serialize";
 import { useThemeStore } from "@/stores/use-theme-store";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 
@@ -222,7 +223,8 @@ export function CanvasPromptChipInput({ value, references, onChange, onSubmit, c
                         requestAnimationFrame(syncFromEditor);
                         return;
                     }
-                    if (isPlainEnterKey(event) && onSubmit) {
+                    // Plain Enter keeps newlines for multi-line video/image prompts; Ctrl/Cmd+Enter submits.
+                    if (isModEnterKey(event) && onSubmit) {
                         event.preventDefault();
                         onSubmit();
                         return;
@@ -379,20 +381,7 @@ function createReferenceChip(reference: CanvasResourceReference, theme: (typeof 
 }
 
 function serializeEditor(editor: HTMLElement) {
-    return serializeNodes(editor.childNodes).replace(/﻿/g, "");
-}
-
-function serializeNodes(nodes: NodeListOf<ChildNode>) {
-    let result = "";
-    nodes.forEach((node) => {
-        if (node.nodeType === Node.TEXT_NODE) result += node.textContent || "";
-        if (!(node instanceof HTMLElement)) return;
-        const refNodeId = node.dataset.refNodeId;
-        if (refNodeId) result += `@[node:${refNodeId}]`;
-        else if (node.tagName === "BR") result += "\n";
-        else result += serializeNodes(node.childNodes);
-    });
-    return result;
+    return serializeContentEditablePrompt(editor);
 }
 
 function removeActiveMention(rangeOverride?: Range | null) {

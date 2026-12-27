@@ -4,6 +4,7 @@ import { useMemo } from "react";
 
 import {
     BUILTIN_VIDEO_WORKFLOW_MODELS,
+    VIDEO_MODEL_PICKER_MODELS,
     evaluateModelAvailability,
     getModelProfile,
     type WorkflowModelProfile,
@@ -63,7 +64,7 @@ export function VideoModelPicker({
                 </div>
             ),
             rawName: channel.name,
-            children: BUILTIN_VIDEO_WORKFLOW_MODELS.map((model) => {
+            children: VIDEO_MODEL_PICKER_MODELS.map((model) => {
                 const isFrame = model.category === "frameVideo";
                 const availability = evaluateModelAvailability({
                     targetModel: model,

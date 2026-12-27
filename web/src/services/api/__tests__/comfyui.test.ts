@@ -202,7 +202,7 @@ describe("generateRandomSeed", () => {
         for (let i = 0; i < 10; i++) {
             const seed = generateRandomSeed();
             expect(seed).toBeGreaterThanOrEqual(0);
-            expect(seed).toBeLessThan(1_000_000_000_000_000);
+            expect(seed).toBeLessThan(0x1_0000_0000);
             expect(Number.isInteger(seed)).toBe(true);
         }
     });
@@ -1448,6 +1448,20 @@ describe("Qwen-Image-2.1 and submitJob validation", () => {
         expect(bound["481"]).toBeDefined();
         // 未指定尺寸时，切到 switch = false 走参考图 Latent
         expect((bound["510"]?.inputs as Record<string, unknown>)?.switch).toBe(false);
+    });
+
+    it("caps Qwen-Image-2.1 reference encode resolution so 24GB cards can run image edits", async () => {
+        const qwenJson = structuredClone((await import("@/assets/workflows/qwen_image_21_api.json")).default) as unknown as ComfyuiWorkflowJson;
+        (qwenJson["512"]?.inputs as Record<string, unknown>).resolution = 0;
+        const bound = applyBindings(qwenJson, {
+            prompt: "portrait based on photo",
+            width: 640,
+            height: 384,
+            seed: 42,
+            refImages: ["uploaded_asset.png"],
+        });
+
+        expect((bound["512"]?.inputs as Record<string, unknown>)?.resolution).toBe(768);
     });
 
     it("rejects empty workflow in submitJob", async () => {

@@ -104,6 +104,12 @@ export type CanvasNodeMetadata = {
     vquality?: string;
     generateAudio?: string;
     watermark?: string;
+    /** Tela advanced: remake on|off */
+    remake?: string;
+    /** Tela advanced: refmod name[:strength[:copies]] */
+    refmod?: string;
+    /** Tela advanced: pins spec */
+    pins?: string;
     audioVoice?: string;
     audioFormat?: string;
     audioSpeed?: string;

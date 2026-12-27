@@ -155,8 +155,8 @@ describe("restoreGenerationContext", () => {
             generationReferences: [
                 { nodeId: "text-1", kind: "text", text: "正文" },
                 { nodeId: "image-1", kind: "image", url: "data:image/png;base64,AA==", mimeType: "image/png" },
-                { nodeId: "video-1", kind: "video", url: "blob:video", mimeType: "video/mp4" },
-                { nodeId: "audio-1", kind: "audio", url: "blob:audio", mimeType: "audio/mpeg" },
+                { nodeId: "video-1", kind: "video", url: "https://example.com/clip.mp4", mimeType: "video/mp4" },
+                { nodeId: "audio-1", kind: "audio", url: "https://example.com/clip.mp3", mimeType: "audio/mpeg" },
             ],
         });
 
@@ -193,7 +193,7 @@ describe("generateNextSeed", () => {
         const seed = generateNextSeed();
         expect(typeof seed).toBe("number");
         expect(seed).toBeGreaterThanOrEqual(0);
-        expect(seed).toBeLessThan(9007199254740991);
+        expect(seed).toBeLessThan(0x1_0000_0000);
     });
 
     it("ensures next seed differs from previous seed", () => {
@@ -739,6 +739,20 @@ describe("loadGenerationContext", () => {
 
     it("repeat without a snapshot fails instead of using current connections", async () => {
         await expect(loadGenerationContext({ intent: "repeat", prompt: "x", sourceMetadata: { prompt: "x" }, live })).rejects.toThrow();
+    });
+
+    it("repeat falls back to the live graph when the saved snapshot still has unresolved node mentions", async () => {
+        const context = await loadGenerationContext({
+            intent: "repeat",
+            prompt: "旧提示",
+            sourceMetadata: {
+                prompt: "旧提示",
+                effectivePrompt: "人物参考 @[node:image-1]，场景参考 @[node:image-2]",
+                generationReferences: [{ nodeId: "text-1", kind: "text", text: "快照" }],
+            },
+            live,
+        });
+        expect(context.prompt).toBe("live");
     });
 
     it("a new generation reads the live graph", async () => {

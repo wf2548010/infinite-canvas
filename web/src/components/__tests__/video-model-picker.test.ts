@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN_VIDEO_WORKFLOW_MODELS, evaluateModelAvailability, getModelProfile } from "@/services/api/models";
+import { BUILTIN_VIDEO_WORKFLOW_MODELS, VIDEO_MODEL_PICKER_MODELS, evaluateModelAvailability, getModelProfile } from "@/services/api/models";
 import { isModelSupportedByHost } from "@/stores/use-config-store";
 import type { ModelChannel } from "@/types/config";
 
@@ -16,6 +16,18 @@ describe("VideoModelPicker Data Contract & Hierarchy", () => {
         ids.forEach((id) => {
             expect(id).not.toContain("bf16");
         });
+    });
+
+    it("VIDEO_MODEL_PICKER_MODELS includes MiniMax H3 FP8 plus Tela omni/frame models", () => {
+        expect(VIDEO_MODEL_PICKER_MODELS).toHaveLength(6);
+        const ids = VIDEO_MODEL_PICKER_MODELS.map((m) => m.id);
+        expect(ids).toContain("omni-video-tela");
+        expect(ids).toContain("frame-video-tela");
+        expect(getModelProfile("omni-video-tela")?.name).toBe("Tela 全能");
+        expect(getModelProfile("frame-video-tela")?.name).toBe("Tela 首尾帧");
+        expect(getModelProfile("omni-video-tela")?.capabilityConfig.references.maxImages).toBe(9);
+        expect(getModelProfile("omni-video-tela")?.capabilityConfig.references.maxAudios).toBe(3);
+        expect(getModelProfile("omni-video-tela")?.capabilityConfig.references.maxVideos).toBe(3);
     });
 
     it("model profile names and VRAM tiers are human readable without raw IDs", () => {

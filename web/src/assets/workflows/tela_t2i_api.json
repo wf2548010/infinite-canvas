@@ -1,0 +1,31 @@
+{
+  "1": {
+    "inputs": {
+      "server_url": "http://127.0.0.1:8765",
+      "prompt": "Candid 35mm cafe portrait, overcast daylight, deep focus, natural skin",
+      "size": "736x1024",
+      "seed": 42,
+      "steps": 0,
+      "cfg": 0.0,
+      "model": "",
+      "quant": ""
+    },
+    "class_type": "TelaImageRender",
+    "_meta": {
+      "title": "prompt"
+    }
+  },
+  "2": {
+    "inputs": {
+      "filename_prefix": "tela/t2i",
+      "images": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "output_image"
+    }
+  }
+}

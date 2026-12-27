@@ -3,6 +3,23 @@ import type { WorkflowModelProfile } from "./types";
 export type ImageResolutionTier = "1k" | "2k" | "4k";
 export type ImageAspectRatio = "1:1" | "4:3" | "3:4" | "3:2" | "2:3" | "16:9" | "9:16";
 
+/**
+ * Qwen-Image-2.1 参考图视觉编码上限。
+ * resolution=0 会按原图尺寸编码，24GB 显存在 BF16 文本编码器上会 OOM；768 已在 RTX 4090 上验证可跑通。
+ */
+export const QWEN_IMAGE_21_MAX_REF_RESOLUTION = 768;
+
+export function capQwenImage21ReferenceResolution(
+    inputs: Record<string, unknown> | undefined,
+    hasReferenceImages: boolean,
+): void {
+    if (!inputs || !hasReferenceImages) return;
+    const current = Number(inputs.resolution);
+    if (!Number.isFinite(current) || current <= 0 || current > QWEN_IMAGE_21_MAX_REF_RESOLUTION) {
+        inputs.resolution = QWEN_IMAGE_21_MAX_REF_RESOLUTION;
+    }
+}
+
 export interface ImageDimensionPreset {
     width: number;
     height: number;

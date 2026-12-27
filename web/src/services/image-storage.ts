@@ -13,10 +13,24 @@ export type UploadedImage = {
     mimeType: string;
 };
 
+export type ResolveMediaUrlOptions = {
+    /** Drop the in-memory object URL and rebuild from IndexedDB. */
+    cacheMiss?: boolean;
+};
+
 const store = localforage.createInstance({ name: "infinite-canvas", storeName: "image_files" });
 const imageLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "image_generation_logs" });
 const videoLogStore = localforage.createInstance({ name: "infinite-canvas", storeName: "video_generation_logs" });
 const objectUrls = new Map<string, string>();
+
+/** Browser `blob:` URLs die across reloads / revoke — never persist or fall back to them. */
+export function isEphemeralObjectUrl(url?: string) {
+    return Boolean(url?.startsWith("blob:"));
+}
+
+export function durableMediaFallback(fallback = "") {
+    return isEphemeralObjectUrl(fallback) ? "" : fallback;
+}
 
 export async function uploadImage(input: string | Blob): Promise<UploadedImage> {
     const blob = typeof input === "string" ? await (await fetch(input)).blob() : input;
@@ -28,12 +42,16 @@ export async function uploadImage(input: string | Blob): Promise<UploadedImage> 
     return { url, storageKey, width: meta.width, height: meta.height, bytes: blob.size, mimeType: blob.type || meta.mimeType };
 }
 
-export async function resolveImageUrl(storageKey?: string, fallback = "") {
-    if (!storageKey) return fallback;
+export async function resolveImageUrl(storageKey?: string, fallback = "", options?: ResolveMediaUrlOptions) {
+    const safeFallback = durableMediaFallback(fallback);
+    if (!storageKey) return safeFallback;
     const cached = objectUrls.get(storageKey);
-    if (cached) return cached;
+    // Rebuild only when asked and the cache is missing or is the same dead blob fallback.
+    // Do not revoke other nodes' shared object URLs for the same storageKey.
+    if (cached && !(options?.cacheMiss && (cached === fallback || isEphemeralObjectUrl(fallback)))) return cached;
+    if (cached && options?.cacheMiss && cached === fallback) objectUrls.delete(storageKey);
     const blob = await store.getItem<Blob>(storageKey);
-    if (!blob) return fallback;
+    if (!blob) return safeFallback;
     const url = URL.createObjectURL(blob);
     objectUrls.set(storageKey, url);
     return url;
@@ -45,13 +63,16 @@ export async function getImageBlob(storageKey: string) {
 
 export async function setImageBlob(storageKey: string, blob: Blob) {
     await store.setItem(storageKey, blob);
+    const previous = objectUrls.get(storageKey);
+    if (previous) URL.revokeObjectURL(previous);
     const url = URL.createObjectURL(blob);
     objectUrls.set(storageKey, url);
     return url;
 }
 
 export async function imageToDataUrl(image: { url?: string; dataUrl?: string; storageKey?: string }) {
-    const url = image.dataUrl || (await resolveImageUrl(image.storageKey, image.url || ""));
+    const raw = image.dataUrl || image.url || "";
+    const url = image.storageKey ? await resolveImageUrl(image.storageKey, raw) : durableMediaFallback(raw) || (raw.startsWith("data:") ? raw : "");
     if (!url || url.startsWith("data:")) return url;
     const response = await fetch(url);
     if (!response.ok) throw new Error(i18n.t("common.imageReadFailed"));

@@ -38,6 +38,51 @@ const CANVAS_STORE_KEY = "infinite-canvas:canvas_store";
 type PersistedCanvasState = Pick<CanvasStore, "projects">;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let queuedPersistState: PersistedCanvasState | null = null;
+let pendingPersistName: string | null = null;
+let pendingPersistValue: StorageValue<CanvasStore> | null = null;
+let pendingPersistWrite: Promise<void> | null = null;
+let unloadFlushBound = false;
+
+async function writePendingPersist() {
+    if (!pendingPersistName || !pendingPersistValue) return;
+    const name = pendingPersistName;
+    const value = pendingPersistValue;
+    pendingPersistName = null;
+    pendingPersistValue = null;
+    pendingPersistWrite = localForageStorage.setItem(name, JSON.stringify(value)).then(() => undefined);
+    try {
+        await pendingPersistWrite;
+    } finally {
+        pendingPersistWrite = null;
+    }
+}
+
+export async function flushCanvasStorePersistence() {
+    while (saveTimer || pendingPersistName || pendingPersistWrite) {
+        if (saveTimer) {
+            clearTimeout(saveTimer);
+            saveTimer = null;
+        }
+        if (pendingPersistName && pendingPersistValue) {
+            await writePendingPersist();
+            continue;
+        }
+        if (pendingPersistWrite) await pendingPersistWrite;
+    }
+}
+
+function bindUnloadFlush() {
+    if (unloadFlushBound || typeof window === "undefined") return;
+    unloadFlushBound = true;
+    const flush = () => {
+        void flushCanvasStorePersistence();
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") flush();
+    });
+}
 
 const canvasStorage: PersistStorage<CanvasStore> = {
     getItem: async (name) => {
@@ -48,13 +93,16 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         return parsed;
     },
     setItem: (name, value) => {
+        bindUnloadFlush();
         const nextState = value.state as PersistedCanvasState;
         if (queuedPersistState && queuedPersistState.projects === nextState.projects) return;
         queuedPersistState = nextState;
+        pendingPersistName = name;
+        pendingPersistValue = value;
         if (saveTimer) clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
             saveTimer = null;
-            void localForageStorage.setItem(name, JSON.stringify(value));
+            void writePendingPersist();
         }, 400);
     },
     removeItem: (name) => localForageStorage.removeItem(name),
@@ -129,6 +177,7 @@ export const useCanvasStore = create<CanvasStore>()(
                 }) as StorageValue<CanvasStore>["state"],
             onRehydrateStorage: () => () => {
                 useCanvasStore.setState({ hydrated: true });
+                bindUnloadFlush();
             },
         },
     ),

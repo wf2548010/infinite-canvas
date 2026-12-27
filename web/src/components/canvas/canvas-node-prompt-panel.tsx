@@ -360,6 +360,7 @@ export function CanvasNodePromptPanel({
                                     onConfigChange(node.id, {
                                         channelId: nextChannelId,
                                         modelId: nextModelId,
+                                        workflowId: nextModelId,
                                         videoMode: nextVideoMode,
                                     });
                                 }}
@@ -554,6 +555,7 @@ export function CanvasNodePromptPanel({
                         <div className="flex items-center gap-3 text-xs" style={{ color: theme.node.placeholder }}>
                             <CanvasPromptLibrary onSelect={updatePrompt} />
                             <span>{t("canvas.promptPanel.charCount", { count: prompt.length })}</span>
+                            <span>{t("canvas.promptPanel.submitShortcut")}</span>
                         </div>
                         <Button type="primary" className="!rounded-full !px-5" onClick={closeExpandedEditor}>
                             {t("canvas.promptPanel.done")}
@@ -588,6 +590,7 @@ export function CanvasNodePromptPanel({
                         value={prompt}
                         references={hasSavedToolResult ? [] : mentionReferences}
                         onChange={updatePrompt}
+                        onSubmit={() => submit(canRepeat ? "repeat" : "new")}
                         containerClassName={isFullscreen ? "flex-1 min-h-0 flex flex-col" : ""}
                         className={cn(
                             "thin-scrollbar w-full cursor-text overflow-y-auto rounded-xl border p-4 text-[15px] leading-6 outline-none",

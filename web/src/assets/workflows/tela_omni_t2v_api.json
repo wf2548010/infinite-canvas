@@ -1,0 +1,276 @@
+{
+  "2": {
+    "inputs": {
+      "image": "placeholder_01.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_01"
+    }
+  },
+  "3": {
+    "inputs": {
+      "image": "placeholder_02.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_02"
+    }
+  },
+  "4": {
+    "inputs": {
+      "image": "placeholder_03.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_03"
+    }
+  },
+  "5": {
+    "inputs": {
+      "image": "placeholder_04.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_04"
+    }
+  },
+  "6": {
+    "inputs": {
+      "image": "placeholder_05.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_05"
+    }
+  },
+  "7": {
+    "inputs": {
+      "image": "placeholder_06.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_06"
+    }
+  },
+  "8": {
+    "inputs": {
+      "image": "placeholder_07.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_07"
+    }
+  },
+  "9": {
+    "inputs": {
+      "image": "placeholder_08.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_08"
+    }
+  },
+  "10": {
+    "inputs": {
+      "image": "placeholder_09.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "ref_image_09"
+    }
+  },
+  "11": {
+    "inputs": {
+      "audio": "placeholder_audio_01.wav"
+    },
+    "class_type": "LoadAudio",
+    "_meta": {
+      "title": "ref_audio_01"
+    }
+  },
+  "12": {
+    "inputs": {
+      "audio": "placeholder_audio_02.wav"
+    },
+    "class_type": "LoadAudio",
+    "_meta": {
+      "title": "ref_audio_02"
+    }
+  },
+  "13": {
+    "inputs": {
+      "audio": "placeholder_audio_03.wav"
+    },
+    "class_type": "LoadAudio",
+    "_meta": {
+      "title": "ref_audio_03"
+    }
+  },
+  "14": {
+    "inputs": {
+      "video": "placeholder_video_01.mp4"
+    },
+    "class_type": "TelaMediaPath",
+    "_meta": {
+      "title": "ref_video_01"
+    }
+  },
+  "15": {
+    "inputs": {
+      "video": "placeholder_video_02.mp4"
+    },
+    "class_type": "TelaMediaPath",
+    "_meta": {
+      "title": "ref_video_02"
+    }
+  },
+  "16": {
+    "inputs": {
+      "video": "placeholder_video_03.mp4"
+    },
+    "class_type": "TelaMediaPath",
+    "_meta": {
+      "title": "ref_video_03"
+    }
+  },
+  "1": {
+    "inputs": {
+      "image_01": [
+        "2",
+        0
+      ],
+      "image_02": [
+        "3",
+        0
+      ],
+      "image_03": [
+        "4",
+        0
+      ],
+      "image_04": [
+        "5",
+        0
+      ],
+      "image_05": [
+        "6",
+        0
+      ],
+      "image_06": [
+        "7",
+        0
+      ],
+      "image_07": [
+        "8",
+        0
+      ],
+      "image_08": [
+        "9",
+        0
+      ],
+      "image_09": [
+        "10",
+        0
+      ],
+      "audio_01": [
+        "11",
+        0
+      ],
+      "audio_02": [
+        "12",
+        0
+      ],
+      "audio_03": [
+        "13",
+        0
+      ],
+      "video_01": [
+        "14",
+        0
+      ],
+      "video_02": [
+        "15",
+        0
+      ],
+      "video_03": [
+        "16",
+        0
+      ]
+    },
+    "class_type": "TelaRefPack",
+    "_meta": {
+      "title": "Tela Ref Pack"
+    }
+  },
+  "17": {
+    "inputs": {
+      "server_url": "http://127.0.0.1:8765",
+      "prompt": "Animate the connected references with gentle motion and natural ambience.",
+      "size": "736x1280",
+      "frames": 73,
+      "seed": 42,
+      "audio": "generate",
+      "model": "",
+      "quant": "",
+      "steps": 0,
+      "cfg": 0.0,
+      "poll_interval_s": 0.5,
+      "output_path": "/tmp/tela_omni.mp4",
+      "refs": [
+        "1",
+        0
+      ],
+      "remake": "off",
+      "refmod": "",
+      "pins": ""
+    },
+    "class_type": "TelaVideoRender",
+    "_meta": {
+      "title": "prompt"
+    }
+  },
+  "18": {
+    "inputs": {
+      "video": [
+        "17",
+        0
+      ],
+      "force_rate": 0,
+      "custom_width": 0,
+      "custom_height": 0,
+      "frame_load_cap": 0,
+      "skip_first_frames": 0,
+      "select_every_nth": 1
+    },
+    "class_type": "VHS_LoadVideoPath",
+    "_meta": {
+      "title": "Load Tela Video Path"
+    }
+  },
+  "19": {
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "tela/omni",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 16,
+      "save_metadata": true,
+      "trim_to_audio": false,
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "18",
+        0
+      ],
+      "audio": [
+        "18",
+        2
+      ]
+    },
+    "class_type": "VHS_VideoCombine",
+    "_meta": {
+      "title": "output_video"
+    }
+  }
+}

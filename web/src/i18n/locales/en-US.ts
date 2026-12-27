@@ -937,7 +937,8 @@ export default {
             "fullscreen": "Fullscreen",
             "exitFullscreen": "Exit fullscreen",
             "done": "Done",
-            "charCount": "{{count}} characters"
+            "charCount": "{{count}} characters",
+            "submitShortcut": "Enter for newline · Ctrl/⌘+Enter to generate"
         },
         "references": {
             "title": "References",

@@ -17,11 +17,48 @@ import qwenImage21Json from "@/assets/workflows/qwen_image_21_api.json";
 import audioMinimaxMusic3Json from "@/assets/workflows/audio_minimax_music_3_api.json";
 import videoH3FaceRefineJson from "@/assets/workflows/video_h3_face_refine_api.json";
 import videoDepthReshotJson from "@/assets/workflows/video_depth_reshot_api.json";
+import telaT2iJson from "@/assets/workflows/tela_t2i_api.json";
+import telaI2iJson from "@/assets/workflows/tela_i2i_api.json";
+import telaOmniJson from "@/assets/workflows/tela_omni_api.json";
+import telaFrameJson from "@/assets/workflows/tela_frame_api.json";
 
 // Built-in single workflow definitions
 export const DEFAULT_BUILTIN_COMFYUI_DEPTH_VIDEO_WORKFLOW: ComfyuiWorkflow = {
     name: "ReShot 深度视频提取",
     json: videoDepthReshotJson as Record<string, unknown>,
+    createdAt: 0,
+    isBuiltin: true,
+};
+
+export const DEFAULT_BUILTIN_COMFYUI_TELA_T2I_WORKFLOW: ComfyuiWorkflow = {
+    name: "Tela 文生图",
+    json: telaT2iJson as Record<string, unknown>,
+    createdAt: 0,
+    isBuiltin: true,
+};
+
+export const DEFAULT_BUILTIN_COMFYUI_TELA_I2I_WORKFLOW: ComfyuiWorkflow = {
+    name: "Tela 图生图",
+    json: telaI2iJson as Record<string, unknown>,
+    createdAt: 0,
+    isBuiltin: true,
+};
+
+export const DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_WORKFLOW: ComfyuiWorkflow = {
+    name: "Tela 全能参考视频",
+    json: telaOmniJson as Record<string, unknown>,
+    createdAt: 0,
+    isBuiltin: true,
+};
+
+/** @deprecated alias — unified omni workflow */
+export const DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_I2V_WORKFLOW = DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_WORKFLOW;
+/** @deprecated alias — unified omni workflow */
+export const DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_T2V_WORKFLOW = DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_WORKFLOW;
+
+export const DEFAULT_BUILTIN_COMFYUI_TELA_FRAME_WORKFLOW: ComfyuiWorkflow = {
+    name: "Tela 首尾帧视频",
+    json: telaFrameJson as Record<string, unknown>,
     createdAt: 0,
     isBuiltin: true,
 };
@@ -172,6 +209,17 @@ export function getWorkflowForModelProfile(modelId?: string): ComfyuiWorkflow | 
             return DEFAULT_COMFYUI_TEXT_WORKFLOW;
         case "audio-minimax-music-3":
             return DEFAULT_BUILTIN_COMFYUI_AUDIO_WORKFLOW;
+        case "t2i-tela":
+        case "image-tela":
+            return DEFAULT_BUILTIN_COMFYUI_TELA_T2I_WORKFLOW;
+        case "i2i-tela":
+            return DEFAULT_BUILTIN_COMFYUI_TELA_I2I_WORKFLOW;
+        case "omni-video-tela-i2v":
+        case "omni-video-tela-t2v":
+        case "omni-video-tela":
+            return DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_WORKFLOW;
+        case "frame-video-tela":
+            return DEFAULT_BUILTIN_COMFYUI_TELA_FRAME_WORKFLOW;
         default:
             return undefined;
     }
@@ -365,6 +413,46 @@ export function getDefaultComfyWorkflowItems(channel?: { id?: string; name?: str
             isBuiltin: true,
             isDefault: true,
             description: "ReShot 单目视频时序连续深度估计工作流 (近白远黑深度视频，用于剥离演员与画风生成走位参考)",
+        },
+        {
+            id: `${prefix}-t2i-tela`,
+            name: "Tela 文生图",
+            category: "t2i",
+            json: DEFAULT_BUILTIN_COMFYUI_TELA_T2I_WORKFLOW.json,
+            createdAt: 0,
+            isBuiltin: true,
+            isDefault: false,
+            description: "Tela (MiniMax-H3 C++/CUDA) 文生图，经 ComfyUI TelaImageRender → tela serve",
+        },
+        {
+            id: `${prefix}-i2i-tela`,
+            name: "Tela 图生图",
+            category: "i2i",
+            json: DEFAULT_BUILTIN_COMFYUI_TELA_I2I_WORKFLOW.json,
+            createdAt: 0,
+            isBuiltin: true,
+            isDefault: false,
+            description: "Tela 参考图改图，经 ComfyUI TelaImageRender → tela serve",
+        },
+        {
+            id: `${prefix}-omni-video-tela`,
+            name: "Tela 全能",
+            category: "omniVideo",
+            json: DEFAULT_BUILTIN_COMFYUI_TELA_OMNI_WORKFLOW.json,
+            createdAt: 0,
+            isBuiltin: true,
+            isDefault: false,
+            description: "Tela 全能参考视频（≤9 图 / ≤3 音频 / ≤3 视频），TelaRefPack → TelaVideoRender → VHS",
+        },
+        {
+            id: `${prefix}-frame-video-tela`,
+            name: "Tela 首尾帧",
+            category: "frameVideo",
+            json: DEFAULT_BUILTIN_COMFYUI_TELA_FRAME_WORKFLOW.json,
+            createdAt: 0,
+            isBuiltin: true,
+            isDefault: false,
+            description: "Tela 首尾帧插值视频，first_frame/last_frame → TelaVideoRender → VHS",
         },
     ];
 }

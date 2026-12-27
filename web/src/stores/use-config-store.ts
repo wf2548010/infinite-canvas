@@ -189,6 +189,8 @@ export const DEFAULT_SUPPORTED_VIDEO_MODEL_IDS: string[] = [
     "omni-video-minimax-h3-fp8",
     "frame-video-minimax-h3-fp8-4step-pdmd",
     "frame-video-minimax-h3-fp8",
+    "omni-video-tela",
+    "frame-video-tela",
 ];
 
 /**
@@ -241,6 +243,15 @@ export function isModelSupportedByHost(channel: ModelChannel | undefined, modelI
         ? "frame-video-minimax-h3-fp8-4step-pdmd"
         : modelId;
     if (channel.supportedModelIds.includes(normalizedId) || channel.supportedModelIds.includes(modelId)) {
+        return true;
+    }
+    // 开箱即用兼容：历史主机未声明 Tela 视频模型时默认放行
+    if (
+        normalizedId.startsWith("omni-video-tela")
+        || normalizedId.startsWith("frame-video-tela")
+        || normalizedId.startsWith("image-tela")
+        || normalizedId.endsWith("-tela")
+    ) {
         return true;
     }
     // 开箱即用兼容：若主机仅包含历史视频模型配置、尚未显式声明任何生图模型，
@@ -813,7 +824,10 @@ export function createModelChannel(channel?: Partial<ModelChannel>, options?: { 
 
 export function getChannelWorkflows(channel?: ModelChannel | null, category?: WorkflowCategory | WorkflowCategory[]): ComfyWorkflowItem[] {
     if (!channel) return [];
-    const list = Array.isArray(channel.workflows) && channel.workflows.length > 0 ? channel.workflows : getDefaultComfyWorkflowItems(channel);
+    const defaults = getDefaultComfyWorkflowItems(channel);
+    const list = Array.isArray(channel.workflows) && channel.workflows.length > 0
+        ? mergeBuiltinWorkflows(channel.workflows, defaults)
+        : defaults;
     if (!category) return list;
     if (Array.isArray(category)) {
         return list.filter((wf) => category.includes(wf.category));
@@ -837,14 +851,23 @@ export function getDefaultWorkflow(channel?: ModelChannel | null, category?: Wor
     return undefined;
 }
 
+function workflowIdMatches(workflowId: string, wf: { id: string; name?: string }): boolean {
+    const needle = workflowId.trim();
+    if (!needle) return false;
+    if (wf.id === needle || wf.name === needle) return true;
+    // Allow bare ids like "t2i-tela" to match channel-prefixed "builtin-t2i-tela".
+    if (wf.id.endsWith(`-${needle}`) || needle.endsWith(wf.id)) return true;
+    return false;
+}
+
 export function findWorkflow(config: AiConfig, channelId?: string, workflowId?: string, category?: WorkflowCategory | WorkflowCategory[]): ComfyWorkflowItem | undefined {
     const channel = channelId ? config.channels.find((c) => c.id === channelId) : config.channels[0];
     if (!channel) return undefined;
     const list = getChannelWorkflows(channel, category);
     if (workflowId) {
-        const found = list.find((wf) => wf.id === workflowId);
+        const found = list.find((wf) => workflowIdMatches(workflowId, wf));
         if (found) return found;
-        const defaultFallback = getDefaultComfyWorkflowItems(channel).find((wf) => wf.id === workflowId);
+        const defaultFallback = getDefaultComfyWorkflowItems(channel).find((wf) => workflowIdMatches(workflowId, wf));
         if (defaultFallback) return defaultFallback;
     }
     if (category) {
